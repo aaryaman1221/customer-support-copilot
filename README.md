@@ -1,10 +1,42 @@
-# Customer Support Copilot
+# Support Incident Triage
 
-A customer asks for a refund. One help-center article says 60 days, a newer policy says 30, and a previous reply says something else. The support agent has to work out which policy applies before replying. When the knowledge base has a gap, the agent may solve the ticket manually and the next agent ends up doing the same work.
+A SaaS support team receives thousands of tickets a day. After a release breaks workspace sync, one customer reports an error code, another sees a stale dashboard, and another says new records stopped syncing. These reports arrive alongside routine billing questions and sensitive account issues. While agents investigate them separately, engineering gets scattered reports and customers get updates that can fall out of date.
 
-This copilot uses the approved help-center version in effect for the ticket. It **drafts a reply with quoted evidence**, **asks for a missing detail** such as the customer’s plan, or **escalates** sensitive cases and questions with missing or contradictory evidence. Agents can accept, edit, or reject a draft. Edits go to a knowledge review queue so a reviewer can turn a recurring correction into an article update or an eval case.
+The incident queue groups reports about a shared symptom, surfaces spikes across distinct reporters, and gives an agent the original tickets to inspect. Once the agent confirms the incident, an approved update becomes the cited draft for eligible linked tickets. Approving a newer update refreshes pending drafts and blocks reviews submitted against the old version. Individual tickets still get a cited help-center reply, a clarification, or an escalation. [Industry example from Datadog](https://www.datadoghq.com/blog/engineering/2023-03-08-deep-dive-into-incident-response/)
 
-[Try the offline replay](#try-it-without-credentials) · [See the demo](#three-deliveries-one-draft) · [Run the console](#run-the-local-demo) · [Evaluation results](#what-we-tested)
+[Replay 10,000 tickets](#replay-a-busy-support-shift) · [Run the console](#run-the-local-demo) · [Try the offline replay](#try-it-without-credentials) · [Evaluation results](#what-we-tested)
+
+## Replay a busy support shift
+
+The synthetic shift contains **10,000 tickets** with a workspace-sync outage, an invoice-export bug, routine questions, and misleading reports. The replay writes through the same Postgres enqueue and incident-detection code as the Zendesk worker, then processes the tickets with the extractive worker. It simulates event time in order and needs no model credentials.
+
+After [starting the console](#run-the-local-demo), use a dedicated demo database and point the replay and console API at the same `DATABASE_URL`. Use a new namespace for a fresh run or reuse the same namespace and seed to check deduplication.
+
+```bash
+.venv/bin/python -m support_copilot.incident_replay --tickets 10000 --namespace demo \
+  --output .cache/incident-demo/replay.json
+```
+
+Open **Incidents** in the review console. Select **Workspace sync**, inspect the first reports, and confirm it with an **Investigating** update. Open a linked ticket to see the cited update. Approve a second update in **Monitoring** and refresh the ticket. Its pending draft now cites version 2. Review submissions are pinned to the version the agent saw. The ticket page also lets an agent unlink a false match. Saved reviews retain the version that was reviewed.
+
+![Incident console with 426 linked workspace-sync tickets and two approved update versions](docs/images/incident-queue.png)
+
+*Incident detection uses simulated arrival times. The approvals are timestamped when the reviewer saves them.*
+
+![Accepted incident draft citing version 2 of the approved workspace-sync update](docs/images/incident-linked-draft.png)
+
+### What the replay establishes
+
+The worker persisted **10,000 ticket decisions** across drafts and escalations. Replaying the same ticket IDs kept the total at 10,000 runs. In Chrome, approving update v2 refreshed an eligible draft on the same run. The API rejected a stale v1 review, and the saved review recorded v2.
+
+| Incident | Correct links | Precision | Recall | Detected after first report | Error-code baseline |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Workspace sync | 416 of 426 | 97.65% | 96.74% | 75 s | 300 s |
+| Invoice exports | 68 of 68 | 100% | 97.14% | 180 s | 630 s |
+
+Both detectors require five distinct reporters within 15 minutes. Detection times are measured from the first labeled report on the simulated timeline. The configured phrase matcher picked up early paraphrases, incorrectly linked ten sync-code training questions, and missed sixteen labeled reports across the two incidents. It linked zero of the thirty account-security lookalikes.
+
+The replay verifies grouping and review behavior on two configured symptom families in a labeled synthetic shift. Production alert accuracy, sustained throughput, and agent time savings remain unmeasured. [Replay scenario and scoring](support_copilot/incident_replay.py) · [Incident browser test](console/tests/incidents.spec.ts)
 
 ## Three deliveries, one draft
 
@@ -145,6 +177,7 @@ npm --prefix console run test:e2e
 ```
 
 The Playwright suite starts the API, simulator, and console. On a machine with Chrome, set `COPILOT_CHROME_CHANNEL=chrome` and skip the Chromium install.
+Set `COPILOT_INCIDENT_REPLAY_TICKETS=10000` to exercise the full shift in the incident browser test.
 
 ```bash
 .venv/bin/pip install '.[retrieval,benchmark,drafting]'
@@ -164,6 +197,7 @@ For the Apple GPU backend, install `.[retrieval,benchmark,mps]` and add `--dense
 - [Ticket fixtures](fixtures/tickets.jsonl), [versioned help center](fixtures/knowledge/manifest.json), and [routing rules](support_copilot/pipeline.py)
 - [Qdrant retrieval](support_copilot/search.py), [Gemini drafting](support_copilot/drafting.py), and [grounding eval](support_copilot/grounded_eval.py)
 - [Webhook endpoint](support_copilot/review_api.py), [delivery queue and snapshot deduplication](support_copilot/zendesk_queue.py), and [worker](support_copilot/review_worker.py)
+- [Incident detector and versioned updates](support_copilot/incidents.py), [synthetic replay](support_copilot/incident_replay.py), and [incident console](console/app/incidents.tsx)
 - [Review console](console/app/page.tsx), [Postgres persistence](support_copilot/review_store.py), and [browser tests](console/tests)
 
 **Deployment scope.** This is a local prototype with fictional tickets. Agents send customer replies in their help desk. A live rollout still needs validation against Zendesk, authenticated ticket access, a review gate while a ticket refresh is pending, and a way for operators to see and retry failed fetches.

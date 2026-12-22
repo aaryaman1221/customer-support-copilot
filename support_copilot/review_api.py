@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError, TimeoutError as DatabaseTimeout
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .review_store import Conflict, InvalidReview, NotFound, ReviewStore, open_database
+from .incidents import IncidentStore
 from .zendesk import (
     ACCOUNT_HEADER, ID_PATTERN, INVOCATION_HEADER, MAX_BODY_BYTES, SIGNATURE_HEADER,
     TIMESTAMP_HEADER, WEBHOOK_HEADER, IntakeSettings, parse_ticket_id, verify_signature,
@@ -25,6 +26,7 @@ class ReviewInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     revision: int = Field(gt=0, strict=True)
+    incident_revision: int | None = Field(default=None, gt=0, strict=True)
     disposition: Literal["accepted_unchanged", "accepted_edited", "rejected"]
     final_text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=12000)] | None = None
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
@@ -34,6 +36,14 @@ class KnowledgeInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["article_candidate", "eval_candidate", "dismissed"]
+
+
+class IncidentUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: int = Field(ge=0, strict=True)
+    phase: Literal["investigating", "identified", "monitoring", "resolved"]
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
 def create_app(engine: Engine | None = None) -> FastAPI:
@@ -46,6 +56,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         database = engine if engine is not None else open_database()
         app.state.reviews = ReviewStore(database)
         app.state.zendesk = ZendeskQueue(database)
+        app.state.incidents = IncidentStore(database)
         try:
             yield
         finally:
@@ -102,8 +113,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return {"status": "queued" if receipt is not None else "duplicate"}
 
     @app.get("/tickets")
-    def tickets(request: Request):
-        return request.app.state.reviews.tickets()
+    def tickets(request: Request, q: str = Query("", max_length=200),
+                limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0)):
+        return request.app.state.reviews.tickets(query=q.strip(), limit=limit, offset=offset)
 
     @app.get("/tickets/{ticket_id}/copilot")
     def detail(ticket_id: str, request: Request):
@@ -116,11 +128,41 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         )
 
     @app.get("/knowledge-review")
-    def knowledge(request: Request):
-        return request.app.state.reviews.knowledge_queue()
+    def knowledge(request: Request, q: str = Query("", max_length=200),
+                  limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0)):
+        return request.app.state.reviews.knowledge_queue(query=q.strip(), limit=limit, offset=offset)
+
+    @app.get("/knowledge-review/{item_id}")
+    def knowledge_item(item_id: int, request: Request):
+        return request.app.state.reviews.knowledge_item(item_id)
 
     @app.post("/knowledge-review/{item_id}")
     def resolve(item_id: int, payload: KnowledgeInput, request: Request):
         return request.app.state.reviews.resolve_knowledge(item_id, payload.status, reviewer)
+
+    @app.get("/incidents")
+    def incidents(request: Request):
+        return request.app.state.incidents.list()
+
+    @app.get("/incidents/{incident_id}")
+    def incident(incident_id: int, request: Request):
+        return request.app.state.incidents.detail(incident_id)
+
+    @app.post("/incidents/{incident_id}/updates", status_code=201)
+    def publish(incident_id: int, payload: IncidentUpdateInput, request: Request):
+        revision = request.app.state.incidents.publish(
+            incident_id, reviewer=reviewer, **payload.model_dump(),
+        )
+        return {"revision": revision}
+
+    @app.post("/incidents/{incident_id}/dismiss")
+    def dismiss(incident_id: int, request: Request):
+        request.app.state.incidents.dismiss(incident_id)
+        return {"status": "dismissed"}
+
+    @app.post("/incidents/{incident_id}/tickets/{ticket_id}/unlink")
+    def unlink(incident_id: int, ticket_id: str, request: Request):
+        request.app.state.incidents.unlink(incident_id, ticket_id)
+        return {"status": "unlinked"}
 
     return app

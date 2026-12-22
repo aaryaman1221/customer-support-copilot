@@ -85,7 +85,7 @@ test("reviews drafts, preserves history, and triages a correction in Postgres", 
     await expect(detail.getByText("Spell out both actions.")).toBeVisible();
     await detail.getByRole("button", { name: "Mark as eval candidate" }).click();
     await expect(detail.getByText("Eval candidate", { exact: true })).toBeVisible();
-    const knowledge = await (await request.get("/api/knowledge-review")).json();
+    const knowledge = await (await request.get(`/api/knowledge-review?q=${suffix}`)).json();
     const corrections = knowledge.filter((item: { ticket_id: string }) => item.ticket_id === ids["sync-code"]);
     expect(corrections).toHaveLength(1);
     expect(corrections[0]).toMatchObject({ status: "eval_candidate", kind: "agent_correction", final_text: corrected });

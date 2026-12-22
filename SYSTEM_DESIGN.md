@@ -48,7 +48,13 @@ flowchart TD
 3. Call external dependencies outside the claim transaction. Retry transient errors with bounded backoff and track attempts. Complete a job only with its current lease token so a timed-out worker cannot overwrite a reclaimed job. Exhausted jobs go to a visible failed state with a controlled replay action. External model calls can repeat after a crash. The storage constraints prevent duplicate visible drafts.
 4. Bind each result to its ticket snapshot and knowledge revisions. A newer known ticket snapshot supersedes its prior result. Detect when two reviewers try to finalize the same draft through a conditional update, and refresh Zendesk ticket context before marking a draft ready to copy in the live console. Track signature failures, queue age, retry counts, time to draft, model tokens and cost by run ID. Keep raw ticket text out of general logs.
 
-### Knowledge and retrieval
+### Ticket surge and incident updates
+
+Zendesk ticket ingestion records an observation with account scope and reporter identity. It uses the organization ID when available and falls back to the requester ID. The incident matcher ignores mandatory escalations and ambiguous reports that match multiple signals. It opens a candidate at five distinct reporters in 15 minutes for a configured symptom, and links earlier reports in the window. Operators confirm candidates, approve customer-facing updates, and can remove false links.
+
+Each approved update is an immutable source revision. Pending linked tickets with compatible routing present the latest approved update as their cited draft. Postgres checks the submitted revision while finalizing a review. Saved reviews preserve the incident update they were based on. The replay evaluates detection delay and ticket linking against labeled synthetic arrivals and an error-code-only baseline.
+
+### Help center indexing
 
 1. Import approved Markdown policies and help articles. Store immutable versions with an owner, approval and status, review due date, effective dates, and applicability such as plan, product, or region. Split on headings and retain the parent title and section on each chunk. Only approved, effective, in-scope chunks may support a policy claim.
 2. Upsert deterministic chunk IDs into Qdrant. Stage new versions, confirm indexing, then activate them in PostgreSQL. Persist an index job with the import. Recheck retrieved versions against PostgreSQL before generation and before the console marks a draft ready to copy. A policy owner can retire a bad version immediately in PostgreSQL. During a correction, escalate cases whose eligible replacement is still being indexed.

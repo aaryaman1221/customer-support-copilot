@@ -90,7 +90,8 @@ class DraftPipeline:
             resources.enter_context(initialization.pop_all())
 
 
-def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool) -> None:
+def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool, verbose: bool = True,
+               include_zendesk: bool = True) -> None:
     if pipeline.provenance["provider"] == "gemini" and not (
         os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     ):
@@ -99,7 +100,7 @@ def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool) -> No
     with ExitStack() as resources:
         account = os.getenv("ZENDESK_ACCOUNT_ID", "")
         reader = None
-        if base_url := os.getenv("ZENDESK_BASE_URL"):
+        if base_url := (os.getenv("ZENDESK_BASE_URL") if include_zendesk else None):
             if not ID_PATTERN.fullmatch(account):
                 raise ValueError("Set ZENDESK_ACCOUNT_ID for the Zendesk worker")
             field = os.getenv("ZENDESK_PLAN_FIELD_ID")
@@ -111,13 +112,13 @@ def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool) -> No
             if reader is not None and (delivery := intake.claim(account)) is not None:
                 fetched = True
                 try:
-                    snapshot = reader.fetch(delivery["external_ticket_id"])
+                    snapshot, reporter = reader.fetch_with_reporter(delivery["external_ticket_id"])
                 except ReadError as error:
                     intake.fail(delivery, error.code, retry=error.retry)
                     print(f"Zendesk delivery {delivery['id']} attempt {delivery['attempts']}: {error.code}",
                           flush=True)
                 else:
-                    intake.complete(delivery, snapshot, pipeline.provenance)
+                    intake.complete(delivery, snapshot, pipeline.provenance, reporter)
             job = store.claim(key)
             if job is None:
                 if fetched:
@@ -142,7 +143,7 @@ def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool) -> No
             if decision.reason is Reason.MODEL_UNAVAILABLE and transient and job["attempts"] < MAX_ATTEMPTS:
                 store.fail(job, "transient_model_failure")
                 continue
-            if store.finish(job, decision, telemetry):
+            if store.finish(job, decision, telemetry) and verbose:
                 print(f"Draft {job['id']} ready", flush=True)
 
 

@@ -94,6 +94,9 @@ class ZendeskReader:
             raise ReadError("zendesk_invalid_response") from None
 
     def fetch(self, ticket_id: int) -> Ticket:
+        return self.fetch_with_reporter(ticket_id)[0]
+
+    def fetch_with_reporter(self, ticket_id: int) -> tuple[Ticket, str | None]:
         path = f"/api/v2/tickets/{ticket_id}"
         try:
             ticket = self._get(path)["ticket"]
@@ -116,10 +119,13 @@ class ZendeskReader:
             as_of = provider_datetime(public[-1]["created_at"] if public else ticket["created_at"]).date()
             plan = next((field["value"] for field in ticket.get("custom_fields", [])
                          if self.plan_field is not None and field["id"] == self.plan_field), None)
-            return Ticket(
+            snapshot = Ticket(
                 ticket_key(self.account, ticket_id), (ticket.get("subject") or "").strip(),
                 "\n\n".join(entries), as_of, plan.strip().casefold() if plan else None,
             )
+            reporter = next((f"{field}:{value}" for field in ("organization_id", "requester_id")
+                             if type(value := ticket.get(field)) is int and value > 0), None)
+            return snapshot, reporter
         except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
             raise ReadError("zendesk_invalid_response") from None
 

@@ -10,23 +10,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine, make_url
 
 from .domain import Decision, Reason, Ticket
+from .incidents import Observation, apply_update, observe, ticket_incident
+from .workflow_errors import Conflict, InvalidReview, NotFound
 
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 180
 GAP_REASONS = {Reason.INSUFFICIENT_EVIDENCE, Reason.CONFLICTING_KNOWLEDGE,
                Reason.EXPIRED_KNOWLEDGE}
-
-
-class NotFound(Exception):
-    pass
-
-
-class Conflict(Exception):
-    pass
-
-
-class InvalidReview(Exception):
-    pass
 
 
 def open_database() -> Engine:
@@ -53,7 +43,8 @@ def lock_ticket(conn: Connection, ticket_id: str) -> UUID | None:
 
 
 def enqueue_run(conn: Connection, ticket: Ticket, revision: int, provenance: dict,
-                current_run_id: UUID | None) -> tuple[UUID, bool]:
+                current_run_id: UUID | None, *,
+                observation: Observation | None = None) -> tuple[UUID, bool]:
     snapshot = asdict(ticket)
     snapshot_hash = fingerprint(snapshot)
     pipeline_key = fingerprint(provenance)
@@ -68,6 +59,8 @@ def enqueue_run(conn: Connection, ticket: Ticket, revision: int, provenance: dic
         WHERE ticket_id = :id AND snapshot_revision = :revision AND pipeline_key = :pipeline_key
     """), params).scalar_one_or_none()
     if existing_run is not None:
+        if observation is not None and existing_run == current_run_id:
+            observe(conn, ticket, observation)
         return existing_run, False
     current_revision = conn.execute(text("""
         SELECT snapshot_revision FROM draft_runs WHERE id = :id
@@ -87,6 +80,8 @@ def enqueue_run(conn: Connection, ticket: Ticket, revision: int, provenance: dic
     """), {**params, "run_id": run_id, "provenance": json.dumps(provenance)})
     conn.execute(text("UPDATE tickets SET current_run_id = :run_id WHERE id = :id"),
                  {**params, "run_id": run_id})
+    if observation is not None:
+        observe(conn, ticket, observation)
     return run_id, True
 
 
@@ -94,10 +89,11 @@ class ReviewStore:
     def __init__(self, engine: Engine):
         self.engine = engine
 
-    def enqueue(self, ticket: Ticket, revision: int, provenance: dict) -> tuple[UUID, bool]:
+    def enqueue(self, ticket: Ticket, revision: int, provenance: dict, *,
+                observation: Observation | None = None) -> tuple[UUID, bool]:
         with self.engine.begin() as conn:
             current = lock_ticket(conn, ticket.id)
-            return enqueue_run(conn, ticket, revision, provenance, current)
+            return enqueue_run(conn, ticket, revision, provenance, current, observation=observation)
 
     def claim(self, pipeline_key: str) -> dict | None:
         with self.engine.begin() as conn:
@@ -140,6 +136,10 @@ class ReviewStore:
             """), {"id": job["id"], "lease_token": job["lease_token"],
                    "decision": json.dumps(asdict(decision)), "telemetry": json.dumps(telemetry)})
             if saved.rowcount and current == job["id"] and decision.reason in GAP_REASONS:
+                incident = (ticket_incident(conn, job["ticket_id"])
+                            if decision.reason is Reason.INSUFFICIENT_EVIDENCE else None)
+                if incident and incident["status"] != "dismissed":
+                    return True
                 conn.execute(text("""
                     INSERT INTO knowledge_review_items (run_id, kind) VALUES (:id, 'knowledge_gap')
                 """), {"id": job["id"]})
@@ -155,16 +155,22 @@ class ReviewStore:
                    "status": "failed" if job["attempts"] >= MAX_ATTEMPTS else "queued",
                    "error_code": error_code})
 
-    def tickets(self) -> list[dict]:
+    def tickets(self, *, query: str = "", limit: int = 100, offset: int = 0) -> list[dict]:
         with self.engine.connect() as conn:
             rows = conn.execute(text("""
                 SELECT d.ticket_id, d.id AS run_id, d.snapshot_revision, s.subject, s.as_of,
-                    d.status, d.decision->>'route' AS route, r.disposition
+                    d.status, CASE WHEN i.revision > 0
+                        AND d.decision->>'reason' IN ('supported', 'insufficient_evidence')
+                        THEN 'draft_reply' ELSE d.decision->>'route' END AS route, r.disposition
                 FROM tickets t JOIN draft_runs d ON d.id = t.current_run_id
                 JOIN ticket_snapshots s ON (s.ticket_id, s.revision) = (d.ticket_id, d.snapshot_revision)
                 LEFT JOIN reviews r ON r.run_id = d.id
-                ORDER BY d.created_at, d.ticket_id
-            """)).mappings()
+                LEFT JOIN incident_reports z ON z.ticket_id = t.id AND z.excluded_at IS NULL
+                LEFT JOIN support_incidents i ON i.id = z.incident_id
+                WHERE :query = '' OR position(lower(:query) in lower(s.subject || ' ' || t.id)) > 0
+                ORDER BY d.created_at DESC, d.ticket_id
+                LIMIT :limit OFFSET :offset
+            """), {"query": query, "limit": limit, "offset": offset}).mappings()
             return [dict(row) for row in rows]
 
     def ticket_detail(self, ticket_id: str) -> dict:
@@ -172,20 +178,38 @@ class ReviewStore:
             rows = conn.execute(text("""
                 SELECT d.id AS run_id, d.ticket_id, d.snapshot_revision, s.subject, s.message,
                     s.as_of, s.plan, d.status, d.decision, d.provenance, d.error_code,
-                    to_jsonb(r) AS review, d.id = t.current_run_id AS is_current
+                    to_jsonb(r) AS review, d.id = t.current_run_id AS is_current,
+                    u.body AS reviewed_body
                 FROM tickets t JOIN draft_runs d ON d.ticket_id = t.id
                 JOIN ticket_snapshots s ON (s.ticket_id, s.revision) = (d.ticket_id, d.snapshot_revision)
                 LEFT JOIN reviews r ON r.run_id = d.id
+                LEFT JOIN incident_updates u ON (u.incident_id, u.revision) = (r.incident_id, r.incident_revision)
                 WHERE t.id = :id
                 ORDER BY is_current DESC, d.created_at DESC
                 LIMIT 21
             """), {"id": ticket_id}).mappings().all()
             if not rows:
                 raise NotFound("Ticket not found.")
-            return {**rows[0], "history": [dict(row) for row in rows[1:]]}
+            runs = [dict(row) for row in rows]
+            current = runs[0]
+            incident = ticket_incident(conn, ticket_id)
+            for run in runs:
+                reviewed_body = run.pop("reviewed_body")
+                review = run["review"]
+                approved = None
+                if reviewed_body is not None:
+                    approved = {"body": reviewed_body, "id": review["incident_id"],
+                                "revision": review["incident_revision"]}
+                elif run["is_current"] and review is None:
+                    approved = incident
+                decision, revision = apply_update(run["decision"], approved)
+                run["decision"] = decision
+                run["incident_revision"] = revision
+            return {**current, "incident": incident, "history": runs[1:]}
 
     def review(self, run_id: UUID, *, revision: int, disposition: str,
-               final_text: str | None, note: str | None, reviewer: str) -> dict:
+               final_text: str | None, note: str | None, reviewer: str,
+               incident_revision: int | None = None) -> dict:
         with self.engine.begin() as conn:
             params = {"id": run_id}
             current = conn.execute(text("""
@@ -197,13 +221,17 @@ class ReviewStore:
             if current != run_id:
                 raise Conflict("A newer draft is current. Refresh the ticket before reviewing.")
             run = conn.execute(text("""
-                SELECT snapshot_revision, status, decision FROM draft_runs WHERE id = :id
+                SELECT ticket_id, snapshot_revision, status, decision FROM draft_runs WHERE id = :id
             """), params).mappings().one()
             if run["snapshot_revision"] != revision:
                 raise Conflict("The ticket revision changed. Refresh the ticket before reviewing.")
             if conn.execute(text("SELECT 1 FROM reviews WHERE run_id = :id"), params).scalar():
                 raise Conflict("This draft already has a saved review.")
-            original = (run["decision"] or {}).get("text")
+            incident = ticket_incident(conn, run["ticket_id"], lock=True)
+            decision, approved_revision = apply_update(run["decision"], incident)
+            if approved_revision != incident_revision:
+                raise Conflict("The incident update changed. Refresh before reviewing this draft.")
+            original = (decision or {}).get("text")
             if run["status"] != "ready" or not original:
                 raise Conflict("This run has no reply to review.")
             if disposition == "accepted_edited":
@@ -214,11 +242,13 @@ class ReviewStore:
                     raise InvalidReview("Final text is only provided for an edited review.")
                 final_text = original if disposition == "accepted_unchanged" else None
             row = conn.execute(text("""
-                INSERT INTO reviews (run_id, disposition, final_text, note, reviewer)
-                VALUES (:id, :disposition, :final_text, :note, :reviewer)
+                INSERT INTO reviews
+                    (run_id, disposition, final_text, note, reviewer, incident_id, incident_revision)
+                VALUES (:id, :disposition, :final_text, :note, :reviewer, :incident_id, :incident_revision)
                 RETURNING *
             """), {**params, "disposition": disposition, "final_text": final_text,
-                   "note": note, "reviewer": reviewer}).mappings().one()
+                   "note": note, "reviewer": reviewer, "incident_revision": approved_revision,
+                   "incident_id": incident["id"] if approved_revision else None}).mappings().one()
             if disposition == "accepted_edited":
                 conn.execute(text("""
                     INSERT INTO knowledge_review_items (run_id, kind)
@@ -226,18 +256,36 @@ class ReviewStore:
                 """), params)
             return dict(row)
 
-    def knowledge_queue(self) -> list[dict]:
+    def knowledge_queue(self, *, query: str = "", limit: int = 100, offset: int = 0,
+                        item_id: int | None = None) -> list[dict]:
         with self.engine.connect() as conn:
             rows = conn.execute(text("""
                 SELECT q.*, d.ticket_id, d.snapshot_revision, d.decision,
-                    s.subject, s.message, r.final_text, r.note, r.reviewer
+                    s.subject, s.message, r.final_text, r.note, r.reviewer,
+                    r.incident_id, r.incident_revision, u.body AS reviewed_body
                 FROM knowledge_review_items q
                 JOIN draft_runs d ON d.id = q.run_id
                 JOIN ticket_snapshots s ON (s.ticket_id, s.revision) = (d.ticket_id, d.snapshot_revision)
                 LEFT JOIN reviews r ON r.run_id = d.id
+                LEFT JOIN incident_updates u ON (u.incident_id, u.revision) = (r.incident_id, r.incident_revision)
+                WHERE (CAST(:item_id AS bigint) IS NULL OR q.id = :item_id)
+                    AND (:query = '' OR position(lower(:query) in lower(s.subject || ' ' || d.ticket_id)) > 0)
                 ORDER BY (q.status = 'pending') DESC, q.created_at DESC, q.id DESC
-            """)).mappings()
-            return [dict(row) for row in rows]
+                LIMIT :limit OFFSET :offset
+            """), {"query": query, "limit": limit, "offset": offset, "item_id": item_id}).mappings()
+            items = [dict(row) for row in rows]
+            for item in items:
+                if body := item.pop("reviewed_body"):
+                    item["decision"], _ = apply_update(item["decision"], {
+                        "body": body, "id": item["incident_id"], "revision": item["incident_revision"],
+                    })
+            return items
+
+    def knowledge_item(self, item_id: int) -> dict:
+        items = self.knowledge_queue(limit=1, item_id=item_id)
+        if not items:
+            raise NotFound("Knowledge item not found.")
+        return items[0]
 
     def resolve_knowledge(self, item_id: int, status: str, reviewer: str) -> dict:
         with self.engine.begin() as conn:

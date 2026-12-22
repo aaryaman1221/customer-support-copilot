@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ApiError, api, post, timestamp } from "./client";
+import { Incidents, type TicketIncident } from "./incidents";
+
+type View = "inbox" | "incidents" | "knowledge";
+const PAGE_SIZE = 50;
 
 type Disposition = "accepted_unchanged" | "accepted_edited" | "rejected";
 type QueueStatus = "pending" | "article_candidate" | "eval_candidate" | "dismissed";
@@ -29,8 +34,9 @@ type Run = Omit<TicketRow, "route" | "disposition"> & {
   decision: Decision | null;
   review: Review | null;
   error_code: string | null;
+  incident_revision: number | null;
 };
-type Ticket = Run & { history: Run[] };
+type Ticket = Run & { history: Run[]; incident: TicketIncident | null };
 type KnowledgeItem = {
   id: number;
   ticket_id: string;
@@ -77,33 +83,6 @@ const queueStatuses: Record<QueueStatus, string> = {
   dismissed: "Dismissed",
 };
 
-class ApiError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
-
-async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, { cache: "no-store", ...options });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, typeof body.detail === "string"
-      ? body.detail : "The request could not be completed. Try refreshing.");
-  }
-  return response.json();
-}
-
-function post<T>(path: string, data: object) {
-  return api<T>(path, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
-  });
-}
-
-function timestamp(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
-    .format(new Date(value));
-}
-
 function statusFor(row: Pick<TicketRow, "status" | "route" | "disposition">) {
   if (row.disposition) return { label: dispositions[row.disposition], tone: "neutral" };
   if (row.status === "failed") return { label: "Worker failed", tone: "danger" };
@@ -144,6 +123,7 @@ function ReviewForm({ run, onChange }: { run: Run; onChange: (message?: string) 
     try {
       await post<Review>(`/drafts/${run.run_id}/reviews`, {
         revision: run.snapshot_revision, disposition, note,
+        incident_revision: run.incident_revision,
         ...(disposition === "accepted_edited" ? { final_text: value } : {}),
       });
       onChange(disposition === "accepted_edited"
@@ -205,10 +185,27 @@ function SavedReview({ review }: { review: Review }) {
   );
 }
 
-function TicketDetail({ ticket, onChange }: { ticket: Ticket; onChange: (message?: string) => void }) {
-  const { decision, review } = ticket;
+function TicketDetail({ ticket, onChange, onIncident }: {
+  ticket: Ticket;
+  onChange: (message?: string) => void;
+  onIncident: (id: number) => void;
+}) {
+  const { decision, review, incident } = ticket;
+  const [unlinking, setUnlinking] = useState(false);
   const status = statusFor({ status: ticket.status, route: decision?.route ?? null,
     disposition: review?.disposition ?? null });
+
+  async function unlink(id: number) {
+    setUnlinking(true);
+    try {
+      await post(`/incidents/${id}/tickets/${encodeURIComponent(ticket.ticket_id)}/unlink`, {});
+      onChange("Ticket removed from the incident.");
+    } catch (caught) {
+      onChange(caught instanceof Error ? caught.message : "The ticket could not be removed.");
+    } finally {
+      setUnlinking(false);
+    }
+  }
   return (
     <article className="detail">
       <div className="detail-head">
@@ -217,6 +214,21 @@ function TicketDetail({ ticket, onChange }: { ticket: Ticket; onChange: (message
         <Badge tone={status.tone}>{status.label}</Badge>
       </div>
       <div className="detail-stack">
+        {incident && incident.status !== "dismissed" && (
+          <section className="card incident-link">
+            <div>
+              <h3>{incident.title}</h3>
+              <p className="muted">{ticket.incident_revision
+                ? `Draft uses approved incident update v${ticket.incident_revision}`
+                : incident.status === "candidate" ? "Incident candidate awaiting confirmation"
+                  : "Linked incident"}</p>
+            </div>
+            <div className="actions">
+              <button className="button" onClick={() => onIncident(incident.id)}>View incident</button>
+              <button className="button" disabled={unlinking} onClick={() => unlink(incident.id)}>Unlink ticket</button>
+            </div>
+          </section>
+        )}
         <section className="card">
           <div className="section-head"><h3>Customer message</h3></div>
           <p className="preserve">{ticket.message || "No message body."}</p>
@@ -227,7 +239,7 @@ function TicketDetail({ ticket, onChange }: { ticket: Ticket; onChange: (message
           {decision?.text && <>
             <p className="draft-text preserve">{decision.text}</p>
             {review ? <SavedReview review={review} />
-              : <ReviewForm key={ticket.run_id} run={ticket} onChange={onChange} />}
+              : <ReviewForm key={`${ticket.run_id}:${ticket.incident_revision}`} run={ticket} onChange={onChange} />}
           </>}
           {decision && reasons[decision.reason] && (
             <p className={`reason ${decision.route === "escalate" ? "handoff" : ""}`}>
@@ -328,15 +340,18 @@ function KnowledgeDetail({ item, onChange }: { item: KnowledgeItem; onChange: (m
 }
 
 export default function ReviewConsole() {
-  const [view, setView] = useState<"inbox" | "knowledge">("inbox");
+  const [view, setView] = useState<View>("inbox");
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [queue, setQueue] = useState<KnowledgeItem[]>([]);
   const [ticketId, setTicketId] = useState("");
   const [itemId, setItemId] = useState<number>();
+  const [itemDetail, setItemDetail] = useState<KnowledgeItem>();
+  const [incidentId, setIncidentId] = useState<number>();
   const [ticket, setTicket] = useState<Ticket>();
   const [version, setVersion] = useState(0);
   const [query, setQuery] = useState("");
   const [onlyPending, setOnlyPending] = useState(false);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [detailError, setDetailError] = useState("");
@@ -344,13 +359,10 @@ export default function ReviewConsole() {
 
   const pending = tickets.filter((row) => statusFor(row).tone === "attention").length;
   const openItems = queue.filter((item) => item.status === "pending").length;
-  const filter = query.trim().toLowerCase();
-  const filteredTickets = tickets.filter((row) =>
-    (!onlyPending || statusFor(row).tone === "attention")
-    && `${row.subject} ${row.ticket_id}`.toLowerCase().includes(filter));
-  const filteredQueue = queue.filter((item) => (!onlyPending || item.status === "pending")
-    && `${item.subject} ${item.ticket_id}`.toLowerCase().includes(filter));
-  const item = queue.find((row) => row.id === itemId);
+  const filteredTickets = tickets.filter((row) => !onlyPending || statusFor(row).tone === "attention");
+  const filteredQueue = queue.filter((item) => !onlyPending || item.status === "pending");
+  const pageCount = view === "inbox" ? tickets.length : queue.length;
+  const item = itemDetail?.id === itemId ? itemDetail : queue.find((row) => row.id === itemId);
   const currentTicket = ticket?.ticket_id === ticketId ? ticket : undefined;
   const workInProgress = tickets.some((row) => row.status === "queued" || row.status === "running");
 
@@ -359,23 +371,38 @@ export default function ReviewConsole() {
     setVersion((previous) => previous + 1);
   }
 
-  function switchView(next: "inbox" | "knowledge") {
+  function switchView(next: View) {
     setView(next);
     setQuery("");
     setOnlyPending(false);
+    setPage(0);
     setNotice("");
+  }
+
+  function openIncident(id: number) {
+    setIncidentId(id);
+    switchView("incidents");
+  }
+
+  function openTicket(id: string) {
+    switchView("inbox");
+    setTicketId(id);
+    setQuery(id);
   }
 
   useEffect(() => {
     const controller = new AbortController();
+    const params = (active: boolean) => new URLSearchParams({
+      q: active ? query : "", limit: String(PAGE_SIZE), offset: String(active ? page * PAGE_SIZE : 0),
+    });
     Promise.all([
-      api<TicketRow[]>("/tickets", { signal: controller.signal }),
-      api<KnowledgeItem[]>("/knowledge-review", { signal: controller.signal }),
+      api<TicketRow[]>(`/tickets?${params(view === "inbox")}`, { signal: controller.signal }),
+      api<KnowledgeItem[]>(`/knowledge-review?${params(view === "knowledge")}`, { signal: controller.signal }),
     ]).then(([nextTickets, nextQueue]) => {
       setTickets(nextTickets);
       setQueue(nextQueue);
       setTicketId((id) => nextTickets.some((row) => row.ticket_id === id) ? id : nextTickets[0]?.ticket_id ?? "");
-      setItemId((id) => nextQueue.some((row) => row.id === id) ? id : nextQueue[0]?.id);
+      setItemId((id) => id ?? nextQueue[0]?.id);
       setLoadError("");
       setLoading(false);
     }).catch((error: Error) => {
@@ -385,7 +412,22 @@ export default function ReviewConsole() {
       }
     });
     return () => controller.abort();
-  }, [version]);
+  }, [version, query, page, view]);
+
+  useEffect(() => {
+    if (view !== "knowledge" || itemId === undefined) return;
+    const controller = new AbortController();
+    api<KnowledgeItem>(`/knowledge-review/${itemId}`, { signal: controller.signal })
+      .then(setItemDetail).catch((error: Error) => {
+        if (!controller.signal.aborted) setLoadError(error.message);
+      });
+    return () => controller.abort();
+  }, [itemId, version, view]);
+
+  function changePage(next: number) {
+    if (view === "knowledge") setItemId(undefined);
+    setPage(next);
+  }
 
   useEffect(() => {
     if (!ticketId) return;
@@ -399,10 +441,10 @@ export default function ReviewConsole() {
   }, [ticketId, version]);
 
   useEffect(() => {
-    if (!workInProgress) return;
-    const timer = setTimeout(() => setVersion((previous) => previous + 1), 2500);
+    if (!workInProgress && !currentTicket?.incident && view !== "incidents") return;
+    const timer = setTimeout(() => setVersion((previous) => previous + 1), workInProgress ? 2500 : 8000);
     return () => clearTimeout(timer);
-  }, [workInProgress, version]);
+  }, [workInProgress, currentTicket?.incident, version, view]);
 
   return (
     <div className="workspace">
@@ -412,6 +454,9 @@ export default function ReviewConsole() {
           <button onClick={() => switchView("inbox")} aria-current={view === "inbox" ? "page" : undefined}>
             <span>Review inbox</span><span className="nav-count">{pending}</span>
           </button>
+          <button onClick={() => switchView("incidents")} aria-current={view === "incidents" ? "page" : undefined}>
+            <span>Incidents</span>
+          </button>
           <button onClick={() => switchView("knowledge")} aria-current={view === "knowledge" ? "page" : undefined}>
             <span>Knowledge queue</span><span className="nav-count">{openItems}</span>
           </button>
@@ -420,18 +465,22 @@ export default function ReviewConsole() {
       </aside>
       <main className="main">
         <header className="topbar">
-          <h1>{view === "inbox" ? "Review inbox" : "Knowledge queue"}</h1>
+          <h1>{view === "inbox" ? "Review inbox" : view === "incidents" ? "Incidents" : "Knowledge queue"}</h1>
           <button className="button refresh" onClick={() => refresh()}>Refresh</button>
         </header>
         {notice && <p className="notice" role="status">{notice}</p>}
-        {loadError && <p className="notice form-error" role="alert">{loadError}</p>}
-        <div className="panes">
+        {loadError && view !== "incidents" && <p className="notice form-error" role="alert">{loadError}</p>}
+        {view === "incidents" ? <Incidents id={incidentId} onSelect={setIncidentId} onOpenTicket={openTicket}
+          version={version} onChanged={refresh} /> : <div className="panes">
           <section className="list-pane" aria-label={view === "inbox" ? "Tickets" : "Knowledge review items"}>
             <div className="list-tools">
               <label className="field">
                 {view === "inbox" ? "Find a ticket" : "Find a knowledge item"}
                 <input type="search" value={query} placeholder="Search by subject or ticket ID"
-                  onChange={(event) => setQuery(event.target.value)} />
+                  maxLength={200} onChange={(event) => {
+                    setQuery(event.target.value);
+                    changePage(0);
+                  }} />
               </label>
               <div className="list-filter">
                 <label><input type="checkbox" checked={onlyPending}
@@ -462,16 +511,22 @@ export default function ReviewConsole() {
             {!loading && (view === "inbox" ? !filteredTickets.length : !filteredQueue.length) && (
               <p className="empty-list">{query || onlyPending ? "No matching items." : "No items yet."}</p>
             )}
+            {(page > 0 || pageCount === PAGE_SIZE) && <div className="pagination">
+              <button className="button" disabled={page === 0} onClick={() => changePage(page - 1)}>Previous</button>
+              <span className="muted">Page {page + 1}</span>
+              <button className="button" disabled={pageCount < PAGE_SIZE} onClick={() => changePage(page + 1)}>Next</button>
+            </div>}
           </section>
           <div className="detail-pane">
             {view === "knowledge" ? item
               ? <KnowledgeDetail key={item.id} item={item} onChange={refresh} />
               : <p className="empty-detail">No knowledge item selected.</p>
               : detailError ? <p className="empty-detail form-error" role="alert">{detailError}</p>
-                : currentTicket ? <TicketDetail key={currentTicket.run_id} ticket={currentTicket} onChange={refresh} />
+                : currentTicket ? <TicketDetail key={currentTicket.run_id} ticket={currentTicket}
+                  onChange={refresh} onIncident={openIncident} />
                   : <p className="empty-detail">{ticketId ? "Loading ticket…" : "No ticket selected."}</p>}
           </div>
-        </div>
+        </div>}
       </main>
     </div>
   );

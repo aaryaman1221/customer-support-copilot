@@ -15,7 +15,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--ink); background: var(--canvas); font: 14px/1.5 var(--font-geist-sans), Arial, sans-serif; }
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
@@ -109,12 +109,22 @@ h1 { font-size: 19px; font-weight: 650; letter-spacing: -.042em; }
 .muted { color: var(--muted); font-size: 12px; }
 .review-form { display: grid; gap: 10px; margin-top: 12px; }
 .field { display: block; color: #424a44; font-size: 12px; font-weight: 550; }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   display: block; width: 100%; margin-top: 4px; border: 1px solid #ccd4cb;
   background: var(--paper); border-radius: 6px; color: var(--ink); padding: 8px 9px;
   font-size: 13px; font-weight: 420;
 }
 .field textarea { resize: vertical; }
+.field select { max-width: 240px; }
+.incident-link, .pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.incident-link h3, .list-tools h2 { font-size: 14px; font-weight: 650; }
+.pagination { padding: 12px 17px; }
+.incident-sample {
+  width: 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center;
+  justify-content: space-between; border: 0; border-top: 1px solid var(--line);
+  background: transparent; color: var(--ink); padding: 9px 0; text-align: left;
+}
+.incident-sample:hover { color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .button {
   border: 1px solid #d4dad1; border-radius: 6px; padding: 7px 11px; background: #fff;

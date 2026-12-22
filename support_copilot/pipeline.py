@@ -23,13 +23,19 @@ ESCALATION_RULES = (
 )
 
 
+def mandatory_escalation(query: str) -> Reason | None:
+    for reason, pattern in ESCALATION_RULES:
+        if pattern.search(query):
+            return reason
+    return None
+
+
 def decide(
     ticket: Ticket, knowledge: Iterable[Chunk], *,
     ranked_ids: Iterable[str] | None = None,
 ) -> Decision:
-    for reason, pattern in ESCALATION_RULES:
-        if pattern.search(ticket.query):
-            return Decision(Route.ESCALATE, reason)
+    if reason := mandatory_escalation(ticket.query):
+        return Decision(Route.ESCALATE, reason)
 
     applicable = [chunk for chunk in knowledge if chunk.applicable(ticket)]
     active = [chunk for chunk in applicable if chunk.active(ticket)]

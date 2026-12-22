@@ -43,6 +43,7 @@ Run commands from the repository root. Install the relevant optional extras usin
 | Gemini prompt, model, response schema, or judge | `.venv/bin/python -m support_copilot.grounded_eval --provider gemini` |
 | Review workflow, persistence, or queue | Apply migrations to a separate Postgres test database, then run `npm --prefix console run typecheck` and `npm --prefix console run test:e2e` |
 | Zendesk intake, fetch, or retries | Run the Python unit tests and the Postgres-backed browser suite with the local simulator |
+| Incident grouping or versioned incident drafts | Run Python unit tests and `npm --prefix console run test:e2e` on a migrated test database. Set `COPILOT_INCIDENT_REPLAY_TICKETS=10000` to exercise the browser workflow after a full synthetic shift. |
 
 Run the unit tests with `.venv/bin/python` when the drafting extra is installed so the Gemini adapter tests run. Start with the smallest check that exercises the change. Use `replay --case <ticket-id>` to inspect a specific route or citation.
 

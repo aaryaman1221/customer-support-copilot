@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from .domain import Ticket
+from .incidents import Observation
 from .review_store import MAX_ATTEMPTS, enqueue_run, fingerprint, lock_ticket
 
 FETCH_LEASE_SECONDS = 60
@@ -58,11 +59,11 @@ class ZendeskQueue:
                 SET status = 'running', attempts = attempts + 1, lease_token = :token,
                     lease_until = now() + :seconds * interval '1 second', error_code = NULL
                 FROM candidate c WHERE d.id = c.id
-                RETURNING d.id, d.external_ticket_id, d.attempts, d.lease_token
+                RETURNING d.id, d.account_id, d.external_ticket_id, d.attempts, d.lease_token, d.received_at
             """), params).mappings().one_or_none()
             return dict(row) if row else None
 
-    def complete(self, job: dict, ticket: Ticket, provenance: dict):
+    def complete(self, job: dict, ticket: Ticket, provenance: dict, reporter: str | None = None):
         with self.engine.begin() as conn:
             params = {"id": job["id"], "lease_token": job["lease_token"]}
             current_run = lock_ticket(conn, ticket.id)
@@ -83,7 +84,8 @@ class ZendeskQueue:
             else:
                 changed = current["fingerprint"] != fingerprint(asdict(ticket))
                 revision = current["snapshot_revision"] + int(changed)
-            run_id, _ = enqueue_run(conn, ticket, revision, provenance, current_run)
+            observation = Observation(f"zendesk:{job['account_id']}", reporter, job["received_at"]) if reporter else None
+            run_id, _ = enqueue_run(conn, ticket, revision, provenance, current_run, observation=observation)
             conn.execute(text("""
                 UPDATE zendesk_deliveries SET status = 'done', run_id = :run_id,
                     lease_token = NULL, lease_until = NULL
