@@ -4,11 +4,11 @@ A SaaS support team receives thousands of tickets a day. After a release breaks 
 
 The incident queue groups reports about a shared symptom, surfaces spikes across distinct reporters, and gives an agent the original tickets to inspect. Once the agent confirms the incident, an approved update becomes the cited draft for eligible linked tickets. Approving a newer update refreshes pending drafts and blocks reviews submitted against the old version. Individual tickets still get a cited help-center reply, a clarification, or an escalation. [Industry example from Datadog](https://www.datadoghq.com/blog/engineering/2023-03-08-deep-dive-into-incident-response/)
 
-[Replay 10,000 tickets](#replay-a-busy-support-shift) · [Run the console](#run-the-local-demo) · [Try the offline replay](#try-it-without-credentials) · [Evaluation results](#what-we-tested)
+[Replay 10,000 tickets](#replay-a-busy-support-shift) · [Incident detection results](#incident-language-benchmark) · [90-second demo](docs/incident-triage-demo.mp4) · [Run the console](#run-the-local-demo)
 
 ## Replay a busy support shift
 
-The synthetic shift contains **10,000 tickets** with a workspace-sync outage, an invoice-export bug, routine questions, and misleading reports. The replay writes through the same Postgres enqueue and incident-detection code as the Zendesk worker, then processes the tickets with the extractive worker. It simulates event time in order and needs no model credentials.
+The synthetic shift contains **10,000 tickets** with a workspace-sync outage, an invoice-export bug, routine questions, and misleading reports. The replay writes through the same Postgres enqueue and incident-detection code as the Zendesk worker, then processes the tickets with the extractive worker. It uses the original matcher and 17 unique ticket texts to exercise the workflow at volume. It simulates event time in order and needs no model credentials.
 
 After [starting the console](#run-the-local-demo), use a dedicated demo database and point the replay and console API at the same `DATABASE_URL`. Use a new namespace for a fresh run or reuse the same namespace and seed to check deduplication.
 
@@ -29,14 +29,26 @@ Open **Incidents** in the review console. Select **Workspace sync**, inspect the
 
 The worker persisted **10,000 ticket decisions** across drafts and escalations. Replaying the same ticket IDs kept the total at 10,000 runs. In Chrome, approving update v2 refreshed an eligible draft on the same run. The API rejected a stale v1 review, and the saved review recorded v2.
 
-| Incident | Correct links | Precision | Recall | Detected after first report | Error-code baseline |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Workspace sync | 416 of 426 | 97.65% | 96.74% | 75 s | 300 s |
-| Invoice exports | 68 of 68 | 100% | 97.14% | 180 s | 630 s |
+This replay establishes idempotency and review behavior on repeated traffic. Its templates and delayed error codes favor the original matcher, so those scores do not estimate language accuracy. [Workload generator](support_copilot/incident_replay.py) · [Incident browser test](console/tests/incidents.spec.ts)
 
-Both detectors require five distinct reporters within 15 minutes. Detection times are measured from the first labeled report on the simulated timeline. The configured phrase matcher picked up early paraphrases, incorrectly linked ten sync-code training questions, and missed sixteen labeled reports across the two incidents. It linked zero of the thirty account-security lookalikes.
+## Incident language benchmark
 
-The replay verifies grouping and review behavior on two configured symptom families in a labeled synthetic shift. Production alert accuracy, sustained throughput, and agent time savings remain unmeasured. [Replay scenario and scoring](support_copilot/incident_replay.py) · [Incident browser test](console/tests/incidents.spec.ts)
+The benchmark replayed **206 distinct fictional messages**, including 42 active reports for each incident family and 122 resolved, hypothetical, adjacent, routine, or mandatory-handoff cases. One author wrote and labeled the cases before scoring. The two revised matchers and the original regex received identical events and had to find five distinct reporters in 15 minutes. Error-code mentions were interleaved by the same seeded shuffle as every other report.
+
+| Matcher | Sync links | Sync detection | Invoice links | Invoice detection |
+| --- | --- | ---: | --- | ---: |
+| Original regex | 0/42 true reports, no candidate | — | 0/42 true reports, no candidate | — |
+| Expanded lexical | 9/12 links correct, 75.0% precision, 21.4% recall | 783 s | 12/18 correct, 66.7% precision, 28.6% recall | 279 s |
+| Embedding groups | 21/41 correct, 51.2% precision, 50.0% recall | 270 s | 23/41 correct, 56.1% precision, 54.8% recall | 207 s |
+
+Detection delay starts at the first labeled report for each family. Both revised matchers linked “Sync is broken since this morning” and “Our data won't refresh,” and ignored “SYNC-407 is fixed now, thank you.” Neither linked any of the 12 protected tickets. The embedding matcher still linked 38 tickets to the wrong family or incident, including four resolved messages. The default Zendesk worker shows semantic-only matches as investigation leads. An approved incident update can replace a draft when the lexical signal corroborates the same family and the ticket’s routing permits it.
+
+The embedding matcher assigns reports to two configured symptom families using BGE embeddings and fixed examples. PostgreSQL groups those assignments in the rolling time window. The benchmark measures those two families on one authored stream. Production alert accuracy, sustained throughput, and agent time savings remain unmeasured. [Cases and labeling notes](fixtures/incidents/README.md) · [Matcher](support_copilot/incident_detection.py) · [Benchmark runner](support_copilot/incident_eval.py)
+
+```bash
+# Point DATABASE_URL at a migrated scratch database.
+.venv/bin/python -m support_copilot.incident_eval --output .cache/incident-language.json
+```
 
 ## Three deliveries, one draft
 
@@ -88,7 +100,7 @@ flowchart TD
     V -->|Return decision| W
 ```
 
-The diagram comes from [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#system-flow). The local demo loads approved knowledge from versioned Markdown. For Gemini drafting, the pipeline can use Qdrant sparse BM25, dense embeddings, reciprocal rank fusion, and a cross-encoder reranker. Python checks eligibility, conflicting policy, and mandatory escalation before generation, then validates the model’s source IDs and quotes before saving the draft.
+The diagram comes from [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#system-flow). The local demo loads approved knowledge from versioned Markdown. For Gemini drafting, the pipeline can use Qdrant sparse BM25, dense embeddings, reciprocal rank fusion, and a cross-encoder reranker. Python checks eligibility, conflicting policy, and mandatory escalation before generation, then applies a calibrated cross-encoder relevance gate to ranked evidence. Gemini may select the approved reply verbatim or abstain. Python blocks any altered text, even when it is paired with a real quote.
 
 ## Try it without credentials
 
@@ -107,7 +119,7 @@ You’ll need Python 3.12+, Node 20.9+, and Postgres. These commands use the Pos
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install '.[review]'
+.venv/bin/pip install '.[review,retrieval]'
 npm ci --prefix console
 docker compose up -d --wait postgres
 ```
@@ -141,7 +153,7 @@ Run each service in its own terminal from the repo root. Run `source .cache/zend
 
 Run the [delivery commands](#three-deliveries-one-draft), then open [the console](http://127.0.0.1:3000). The screenshots use the extractive worker, which drafts by quoting approved text and requires no Gemini key. To populate the inbox with the other fictional tickets, run `.venv/bin/python -m support_copilot.review_worker seed` with the extractive worker active.
 
-For Gemini drafts, install `.[review,retrieval,drafting]`, export `GEMINI_API_KEY`, and run the worker with `--provider gemini`. The default Gemini retriever is Qdrant sparse BM25. Set `COPILOT_RETRIEVER=hybrid` to use fusion.
+For Gemini drafts, install `.[review,retrieval,drafting]`, export `GEMINI_API_KEY`, and run the worker with `--provider gemini`. The default Gemini retriever fuses Qdrant BM25 and dense search. Set `COPILOT_RETRIEVER=bm25` to run sparse retrieval alone. Zendesk incident grouping uses local BGE weights and may download them on first use. Set `COPILOT_INCIDENT_DETECTOR=lexical` to run the simulator without model weights.
 
 ## What we tested
 
@@ -149,7 +161,7 @@ For Gemini drafts, install `.[review,retrieval,drafting]`, export `GEMINI_API_KE
 | --- | --- |
 | Offline routing and citations | 12/12 authored cases passed. Escalation precision and recall were each 6/6. |
 | Evidence retrieval on fictional tickets | All four retrievers found labeled evidence in the top five for 5/5 answerable cases. |
-| Extractive and live Gemini evals | Each passed 48/48 ticket–retriever combinations. Gemini drafted all 12 answerable policy combinations. The judge flagged 0/12 and returned all 20 draft verdicts. |
+| Grounded draft regression | Extractive replay passed 48/48 ticket–retriever combinations. Adapter tests reject unsupported promises, altered procedures, and fabricated citations. The live Gemini rerun returned HTTP 401 on 20 draft calls and eight judge controls. |
 | Browser workflows | Postgres-backed tests covered accept, edit, reject, conflicting submissions, snapshot supersession, signed delivery, duplicate intake, and worker recovery. |
 
 On **203 real technical queries** and **49,505 unique chunks** from the pinned [FreshStack LangChain release](https://github.com/fresh-stack/freshstack), BM25 led at depth five. Hybrid covered more judged answer facts at depth 20 (48.3% versus 47.3%). The reranker added latency and lowered hit@5 in this run.
@@ -161,7 +173,7 @@ On **203 real technical queries** and **49,505 unique chunks** from the pinned [
 | Hybrid | 96/203 | 37.5% | 0.203 | 1,778 ms |
 | Hybrid with reranker | 85/203 | 36.7% | 0.191 | 3,187 ms |
 
-Timings are from local Qdrant on Apple Silicon with the FP16 BGE backend and a 96-token window. The policy and judge scores come from 12 development tickets and eight authored judge controls. Draft acceptance, handling time, and deflection require pilot measurements.
+Timings are from local Qdrant on Apple Silicon with the FP16 BGE backend and a 96-token window. The relevance cutoff of −5.5 is a raw cross-encoder logit. On the separate 36-message calibration set it admitted the correct article or conflicting policy family for 15 of 19 answerable cases, and admitted no article for the 17 unanswerable cases. The reported refund paraphrase scored −3.67 against the correct article. The 12 routing tickets, 36 relevance cases, and eight judge controls are development data. Draft acceptance, handling time, and deflection require pilot measurements.
 
 <details>
 <summary>Run the tests and regenerate the eval reports</summary>
@@ -176,13 +188,15 @@ npm --prefix console exec -- playwright install chromium
 npm --prefix console run test:e2e
 ```
 
-The Playwright suite starts the API, simulator, and console. On a machine with Chrome, set `COPILOT_CHROME_CHANNEL=chrome` and skip the Chromium install.
+The Playwright suite starts the API, simulator, and console. The [CI workflow](.github/workflows/ci.yml) uses a PostgreSQL service and the lexical detector so browser checks can run without credentials or embedding weights. On a machine with Chrome, set `COPILOT_CHROME_CHANNEL=chrome` and skip the Chromium install.
 Set `COPILOT_INCIDENT_REPLAY_TICKETS=10000` to exercise the full shift in the incident browser test.
 
 ```bash
 .venv/bin/pip install '.[retrieval,benchmark,drafting]'
 .venv/bin/python -m support_copilot.compare
 .venv/bin/python -m support_copilot.freshstack
+.venv/bin/python -m support_copilot.freshstack_window --output .cache/freshstack-window.json
+.venv/bin/python -m support_copilot.relevance_eval
 .venv/bin/python -m support_copilot.grounded_eval --output extractive-report.json
 # Export GEMINI_API_KEY before the hosted run.
 .venv/bin/python -m support_copilot.grounded_eval --provider gemini
@@ -197,7 +211,7 @@ For the Apple GPU backend, install `.[retrieval,benchmark,mps]` and add `--dense
 - [Ticket fixtures](fixtures/tickets.jsonl), [versioned help center](fixtures/knowledge/manifest.json), and [routing rules](support_copilot/pipeline.py)
 - [Qdrant retrieval](support_copilot/search.py), [Gemini drafting](support_copilot/drafting.py), and [grounding eval](support_copilot/grounded_eval.py)
 - [Webhook endpoint](support_copilot/review_api.py), [delivery queue and snapshot deduplication](support_copilot/zendesk_queue.py), and [worker](support_copilot/review_worker.py)
-- [Incident detector and versioned updates](support_copilot/incidents.py), [synthetic replay](support_copilot/incident_replay.py), and [incident console](console/app/incidents.tsx)
+- [Incident detection](support_copilot/incident_detection.py), [versioned updates](support_copilot/incidents.py), [synthetic replay](support_copilot/incident_replay.py), and [incident console](console/app/incidents.tsx)
 - [Review console](console/app/page.tsx), [Postgres persistence](support_copilot/review_store.py), and [browser tests](console/tests)
 
-**Deployment scope.** This is a local prototype with fictional tickets. Agents send customer replies in their help desk. A live rollout still needs validation against Zendesk, authenticated ticket access, a review gate while a ticket refresh is pending, and a way for operators to see and retry failed fetches.
+**Deployment scope.** The browser walkthrough uses screenshots from the local prototype and fictional tickets. The full review console, worker, and simulator run locally. Agents send customer replies in their help desk. A live rollout still needs validation against Zendesk, authenticated ticket access, a review gate while a ticket refresh is pending, and a way for operators to see and retry failed fetches.

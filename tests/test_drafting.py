@@ -1,5 +1,6 @@
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -13,6 +14,7 @@ from support_copilot.domain import Citation, Decision, Reason, Route
 from support_copilot.drafting import GeminiModel, grounded_decide
 from support_copilot.grounded_eval import evaluate_case, summarize
 from support_copilot.knowledge import load_knowledge
+from support_copilot.pipeline import MIN_RELEVANCE
 from support_copilot.replay import citation_problems, decision_problems, load_cases
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -44,11 +46,12 @@ class GroundedDraftTests(unittest.TestCase):
         model, generate = self.model({
             "outcome": "draft_reply",
             "claims": [{
-                "text": "Submit your request within 30 calendar days of purchase.",
-                "source_id": current, "quote": "within 30 calendar days of purchase",
+                "text": self.knowledge[current].text,
+                "source_id": current, "quote": self.knowledge[current].text,
             }],
         })
-        result = grounded_decide(case.ticket, self.knowledge, [expired, current], model)
+        result = grounded_decide(case.ticket, self.knowledge, [expired, current], model,
+                                 relevance={current: 2.0, expired: 5.0})
         self.assertEqual(result.decision.route, Route.DRAFT)
         self.assertEqual(citation_problems(case, result.decision, self.knowledge,
                                            extractive=False), [])
@@ -71,7 +74,8 @@ class GroundedDraftTests(unittest.TestCase):
         ):
             with self.subTest(payload=payload, finish=finish):
                 model, _ = self.model(payload, finish)
-                decision = grounded_decide(case.ticket, self.knowledge, [current], model).decision
+                decision = grounded_decide(case.ticket, self.knowledge, [current], model,
+                                           relevance={current: 1.0}).decision
                 self.assertEqual(decision.route, Route.ESCALATE)
                 self.assertEqual(decision.reason, Reason.MODEL_INVALID)
                 self.assertIsNone(decision.text)
@@ -85,14 +89,18 @@ class GroundedDraftTests(unittest.TestCase):
             with self.subTest(case_id=case_id):
                 case = self.cases[case_id]
                 model, generate = self.model()
-                result = grounded_decide(case.ticket, self.knowledge, ranking, model)
+                result = grounded_decide(case.ticket, self.knowledge, ranking, model,
+                                         relevance=dict.fromkeys(ranking, 1.0))
                 self.assertEqual(result.decision.reason, case.reason)
                 generate.assert_not_called()
 
     def test_sync_draft_and_eval_preserve_both_actions_in_order(self):
         source = "sync-guide@v1#sync-407"
         procedure = "Reconnect the workspace from Settings → Integrations, then select Retry sync."
-        retrieval = {"rankings": {"bm25": [source]}, "latency_ms": {"bm25": 0.0}}
+        retrieval = {
+            "rankings": {"bm25": [source]}, "relevance": {"bm25": {source: 2.0}},
+            "latency_ms": {"bm25": 0.0}, "gate_latency_ms": {"bm25": 0.0},
+        }
         for case_id in ("sync-code", "sync-paraphrase"):
             case = self.cases[case_id]
             for reply, passes in (
@@ -121,15 +129,51 @@ class GroundedDraftTests(unittest.TestCase):
                     self.assertEqual(
                         json.loads(generate.call_args.kwargs["contents"])["verbatim_reply"], procedure,
                     )
-                    self.assertEqual(row["decision"]["route"], Route.DRAFT)
-                    self.assertEqual(row["decision"]["text"], procedure)
-                    self.assertEqual(row["citation_problems"], [])
-                    self.assertEqual(row["decision_problems"], [])
+                    if passes:
+                        self.assertEqual(row["decision"]["route"], Route.DRAFT)
+                        self.assertEqual(row["decision"]["text"], procedure)
+                        self.assertEqual(row["citation_problems"], [])
+                        self.assertEqual(row["decision_problems"], [])
+                    else:
+                        self.assertEqual(row["decision"]["reason"], Reason.MODEL_INVALID)
+                        self.assertIsNone(row["decision"]["text"])
+
+    def test_real_refund_quote_cannot_authorize_an_invented_promise(self):
+        source = "refund-policy@v2#window"
+        ticket = self.cases["refund-current"].ticket
+        quote = self.knowledge[source].text
+        model, _ = self.model({"outcome": "draft_reply", "claims": [{
+            "text": "We will refund you in full and delete your workspace today.",
+            "quote": quote, "source_id": source,
+        }]})
+        result = grounded_decide(ticket, self.knowledge, [source], model, relevance={source: 2.0})
+        self.assertEqual(result.decision.reason, Reason.MODEL_INVALID)
+        self.assertIsNone(result.decision.text)
+
+    def test_semantic_gate_accepts_low_overlap_only_when_relevant(self):
+        source = "refund-policy@v2#window"
+        ticket = replace(self.cases["refund-current"].ticket, subject="",
+                         message="How long do I have to get my money back?")
+        quote = self.knowledge[source].text
+        payload = {"outcome": "draft_reply", "claims": [{
+            "text": quote, "quote": quote, "source_id": source,
+        }]}
+        for score, reason in ((MIN_RELEVANCE, Reason.SUPPORTED),
+                              (MIN_RELEVANCE - .01, Reason.INSUFFICIENT_EVIDENCE)):
+            with self.subTest(score=score):
+                model, generate = self.model(payload)
+                result = grounded_decide(ticket, self.knowledge, [source], model,
+                                         relevance={source: score})
+                self.assertEqual(result.decision.reason, reason)
+                self.assertEqual(generate.call_count, int(reason is Reason.SUPPORTED))
 
     def test_summary_counts_missing_verdicts_separately_from_judge_errors(self):
         source = "refund-policy@v2#window"
         case = self.cases["refund-current"]
-        retrieval = {"rankings": {"bm25": [source]}, "latency_ms": {"bm25": 0.0}}
+        retrieval = {
+            "rankings": {"bm25": [source]}, "relevance": {"bm25": {source: 2.0}},
+            "latency_ms": {"bm25": 0.0}, "gate_latency_ms": {"bm25": 0.0},
+        }
         rows = []
         for payload in (
             {"supported": True, "unsupported_claims": []},

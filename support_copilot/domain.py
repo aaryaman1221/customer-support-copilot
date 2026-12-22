@@ -18,6 +18,7 @@ class Reason(StrEnum):
     CONFLICTING_KNOWLEDGE = "conflicting_knowledge"
     EXPIRED_KNOWLEDGE = "expired_knowledge"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    ISSUE_RESOLVED = "issue_resolved"
     MODEL_ABSTAINED = "model_abstained"
     MODEL_INVALID = "model_invalid_response"
     MODEL_UNAVAILABLE = "model_unavailable"

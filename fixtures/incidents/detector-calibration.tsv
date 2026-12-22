@@ -1,0 +1,23 @@
+label	message
+workspace-sync	No contacts imported from the automation at all today.
+workspace-sync	The linked view has stale data since our morning check.
+workspace-sync	New records aren't coming through from the partner connector.
+workspace-sync	Workspace sync is failing with code SYNC-407.
+workspace-sync	The sync system quit moving data to all the other workspaces.
+workspace-sync	Yesterday's source edits are the last ones the sales dashboard received.
+invoice-export	Can't save the monthly bills to PDF.
+invoice-export	All requests to download a receipt from Billing end with EXP-502.
+invoice-export	The billing ZIP archive is empty when we download it.
+invoice-export	Every export of our issued invoices has failed today.
+invoice-export	Saving the finance records gives corrupt documents.
+invoice-export	The receipt download endpoint is returning 503.
+none	Can you explain a SYNC-407 error from last year's incident?
+none	What is your standard download size limit?
+none	Please replace our invoice address with the headquarters address.
+none	An expense report upload is failing in our third-party tool.
+none	The naming for our billing plan is confusing.
+none	Exports work again and we don't need help.
+none	Would I get an alert if the connection ever stopped delivering updates?
+none	I saved the invoices and need to locate the folder.
+none	The connector is fine, please show me the billing settings.
+none	Is there a way to invite an admin without giving them billing access?

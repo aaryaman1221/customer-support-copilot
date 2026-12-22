@@ -12,6 +12,7 @@ export type TicketIncident = {
   status: IncidentStatus;
   revision: number;
   phase: Phase | null;
+  draft_eligible?: boolean;
 };
 
 type IncidentListItem = TicketIncident & {

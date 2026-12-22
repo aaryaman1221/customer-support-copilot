@@ -32,12 +32,13 @@ def chunk_text(chunk: Chunk) -> str:
 class MpsDenseEmbedding:
     """Use the original BGE weights in FP16 on Apple Silicon."""
 
-    def __init__(self, cache_dir: Path):
+    def __init__(self, cache_dir: Path, max_length: int):
         import torch
         from transformers import AutoModel, AutoTokenizer
 
         if not torch.backends.mps.is_available():
             raise ValueError("MPS is unavailable on this machine")
+        self.max_length = max_length
         self.torch = torch
         self.tokenizer = AutoTokenizer.from_pretrained(
             DENSE_MODEL, cache_dir=cache_dir, revision=MPS_MODEL_REVISION,
@@ -50,7 +51,7 @@ class MpsDenseEmbedding:
     def passage_embed(self, texts, *, batch_size=32):
         for batch in batched(texts, batch_size):
             inputs = self.tokenizer(
-                list(batch), max_length=DENSE_MAX_LENGTH, truncation=True,
+                list(batch), max_length=self.max_length, truncation=True,
                 padding=True, return_tensors="pt",
             ).to("mps")
             with self.torch.inference_mode():
@@ -65,7 +66,8 @@ class SearchIndex:
     collection = "knowledge"
 
     def __init__(self, documents: Iterable[tuple[str, str]], *, threads: int = 4,
-                 qdrant_url: str | None = None, dense_device: str = "cpu", progress=None):
+                 qdrant_url: str | None = None, dense_device: str = "cpu",
+                 dense_max_length: int = DENSE_MAX_LENGTH, progress=None):
         from fastembed import SparseTextEmbedding, TextEmbedding
         from fastembed.rerank.cross_encoder import TextCrossEncoder
         from qdrant_client import QdrantClient, models
@@ -75,13 +77,13 @@ class SearchIndex:
             raise ValueError("cannot build an empty index")
         cache = os.getenv("FASTEMBED_CACHE_PATH", str(Path(".cache") / "fastembed"))
         if dense_device == "mps":
-            self.dense = MpsDenseEmbedding(Path(cache).parent / "huggingface/hub")
+            self.dense = MpsDenseEmbedding(Path(cache).parent / "huggingface/hub", dense_max_length)
         else:
             self.dense = TextEmbedding(
                 model_name=DENSE_MODEL, threads=threads, cache_dir=cache,
             )
             # FastEmbed loads BGE with its default 512-token window.
-            self.dense.model.tokenizer.enable_truncation(max_length=DENSE_MAX_LENGTH)
+            self.dense.model.tokenizer.enable_truncation(max_length=dense_max_length)
         self.sparse = SparseTextEmbedding(model_name=SPARSE_MODEL, cache_dir=cache)
         self.reranker = TextCrossEncoder(
             model_name=RERANK_MODEL, threads=threads, cache_dir=cache,
@@ -137,6 +139,9 @@ class SearchIndex:
         ).points
         return [point.payload["source_id"] for point in points]
 
+    def dense_ranking(self, query: str, scope=None) -> list[str]:
+        return self._search(next(self.dense.query_embed(query)).tolist(), "dense", scope)
+
     def rank(self, query: str, eligible_ids: Iterable[str] | None = None):
         scope = None
         if eligible_ids is not None:
@@ -151,7 +156,7 @@ class SearchIndex:
         sparse_time = perf_counter() - start
 
         start = perf_counter()
-        dense = self._search(next(self.dense.query_embed(query)).tolist(), "dense", scope)
+        dense = self.dense_ranking(query, scope)
         dense_time = perf_counter() - start
 
         start = perf_counter()
@@ -172,6 +177,13 @@ class SearchIndex:
                 VARIANTS, (sparse_time, dense_time, hybrid_time, rerank_time), strict=True,
             )},
         )
+
+    def relevance(self, query: str, ids: Iterable[str]) -> dict[str, float]:
+        keys = list(dict.fromkeys(ids))
+        if not keys:
+            return {}
+        scores = self.reranker.rerank(query, [self.documents[key] for key in keys])
+        return dict(zip(keys, map(float, scores), strict=True))
 
     def close(self):
         try:

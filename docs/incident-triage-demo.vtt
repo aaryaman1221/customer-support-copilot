@@ -1,0 +1,55 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.188
+A startup can get thousands of support tickets in a day.
+
+00:00:03.188 --> 00:00:08.116
+When workspace sync breaks, one customer reports an error code and another says their data is stale.
+
+00:00:08.116 --> 00:00:11.304
+This walkthrough shows how those separate reports reach one incident queue.
+
+00:00:15.000 --> 00:00:17.899
+The worker looks for five distinct reporters in fifteen minutes.
+
+00:00:17.899 --> 00:00:22.246
+The incident queue lets the support lead inspect the source tickets before confirming a candidate.
+
+00:00:22.246 --> 00:00:25.435
+A broader semantic match is visible as a lead for review.
+
+00:00:30.000 --> 00:00:34.928
+Once the team confirms the incident, an approved update can become the cited draft for corroborated tickets.
+
+00:00:34.928 --> 00:00:38.406
+Approving the next version refreshes those pending drafts on the same run.
+
+00:00:38.406 --> 00:00:41.304
+An agent who submits an older revision gets a conflict.
+
+00:00:45.000 --> 00:00:49.638
+Here, the saved draft cites version two and the approved text is visible to the agent.
+
+00:00:49.638 --> 00:00:53.986
+The agent can edit or reject the reply before sending it from the help desk.
+
+00:00:53.986 --> 00:00:56.304
+The console saves the original and the correction.
+
+00:01:00.000 --> 00:01:04.058
+Duplicate webhooks share a receipt or a ticket snapshot, depending on how Zendesk retries.
+
+00:01:04.058 --> 00:01:09.275
+The ten thousand ticket replay reuses the same IDs to verify that reprocessing does not create additional runs.
+
+00:01:15.000 --> 00:01:19.058
+The language benchmark compared embeddings with two keyword methods on two fictional incident families.
+
+00:01:19.058 --> 00:01:21.667
+Embeddings improved recall but still produced many false links.
+
+00:01:21.667 --> 00:01:25.145
+The ten thousand ticket workflow and the language benchmark answer different questions.
+
+00:01:25.145 --> 00:01:26.884
+Production results require a live pilot.

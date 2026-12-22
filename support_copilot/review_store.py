@@ -138,7 +138,7 @@ class ReviewStore:
             if saved.rowcount and current == job["id"] and decision.reason in GAP_REASONS:
                 incident = (ticket_incident(conn, job["ticket_id"])
                             if decision.reason is Reason.INSUFFICIENT_EVIDENCE else None)
-                if incident and incident["status"] != "dismissed":
+                if incident and incident["draft_eligible"] and incident["status"] != "dismissed":
                     return True
                 conn.execute(text("""
                     INSERT INTO knowledge_review_items (run_id, kind) VALUES (:id, 'knowledge_gap')
@@ -159,7 +159,8 @@ class ReviewStore:
         with self.engine.connect() as conn:
             rows = conn.execute(text("""
                 SELECT d.ticket_id, d.id AS run_id, d.snapshot_revision, s.subject, s.as_of,
-                    d.status, CASE WHEN i.revision > 0
+                    d.status, CASE WHEN r.incident_revision IS NOT NULL THEN 'draft_reply'
+                        WHEN r.run_id IS NULL AND i.revision > 0 AND z.draft_eligible
                         AND d.decision->>'reason' IN ('supported', 'insufficient_evidence')
                         THEN 'draft_reply' ELSE d.decision->>'route' END AS route, r.disposition
                 FROM tickets t JOIN draft_runs d ON d.id = t.current_run_id

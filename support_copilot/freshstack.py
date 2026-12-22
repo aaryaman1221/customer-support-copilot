@@ -96,7 +96,8 @@ def score_alpha_ndcg(report, cache: Path):
             )
 
 
-def run(cache: Path, threads: int, qdrant_url: str | None, dense_device: str):
+def run(cache: Path, threads: int, qdrant_url: str | None, dense_device: str,
+        dense_max_length: int = DENSE_MAX_LENGTH):
     from importlib.metadata import version
 
     import pyarrow.parquet as parquet
@@ -116,7 +117,7 @@ def run(cache: Path, threads: int, qdrant_url: str | None, dense_device: str):
     skipped_ids = []
     index_start = perf_counter()
     with SearchIndex(documents.items(), threads=threads, qdrant_url=qdrant_url,
-                     dense_device=dense_device,
+                     dense_device=dense_device, dense_max_length=dense_max_length,
                      progress=indexing_progress) as index:
         index_seconds = perf_counter() - index_start
         for query in queries:
@@ -167,7 +168,7 @@ def run(cache: Path, threads: int, qdrant_url: str | None, dense_device: str):
         ),
         "settings": {
             "dense_model": DENSE_MODEL, "sparse_model": SPARSE_MODEL, "reranker": RERANK_MODEL,
-            "dense_max_length": DENSE_MAX_LENGTH, "candidate_depth": CANDIDATES, "rrf_k": FUSION_K,
+            "dense_max_length": dense_max_length, "candidate_depth": CANDIDATES, "rrf_k": FUSION_K,
             "backend": "qdrant_server" if qdrant_url else "qdrant_local",
             "dense_runtime": "torch_mps_fp16" if dense_device == "mps" else "fastembed_onnx_cpu",
             "dense_model_revision": MPS_MODEL_REVISION if dense_device == "mps" else None,
@@ -187,6 +188,8 @@ def main():
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--qdrant-url")
     parser.add_argument("--dense-device", choices=("cpu", "mps"), default="cpu")
+    parser.add_argument("--dense-max-length", type=int, choices=(96, 256, 512),
+                        default=DENSE_MAX_LENGTH)
     parser.add_argument("--rescore", type=Path, help="add alpha-nDCG to a saved ranking report")
     args = parser.parse_args()
     if args.threads < 1:
@@ -196,7 +199,7 @@ def main():
         if report.get("revisions") != {part: config[0] for part, config in RELEASE.items()}:
             parser.error("--rescore needs a report from the pinned FreshStack LangChain release")
     else:
-        report = run(args.cache, args.threads, args.qdrant_url, args.dense_device)
+        report = run(args.cache, args.threads, args.qdrant_url, args.dense_device, args.dense_max_length)
     score_alpha_ndcg(report, args.cache)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report["summary"], indent=2))

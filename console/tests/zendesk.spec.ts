@@ -167,4 +167,17 @@ test("signed Zendesk delivery and worker retry produce exactly one reviewable dr
   expect(next.snapshot_revision).toBe(2);
   expect(next.run_id).not.toBe(detail.run_id);
   expect(next.history).toMatchObject([{ run_id: detail.run_id, review: { disposition: "accepted_unchanged" } }]);
+  source.ticket.updated_at = "2026-12-16T10:07:00Z";
+  source.comments.push({ id: 14, created_at: source.ticket.updated_at,
+    author_id: 90, public: true, body: "SYNC-407 is fixed now, thank you." });
+  writeFileSync(fixture, JSON.stringify(source));
+  const resolved = await request.post(endpoint, { data: body, headers: headers(randomUUID(), body) });
+  expect(resolved.status()).toBe(202);
+  drain();
+  const closed = await (await request.get(detailUrl)).json();
+  expect(closed).toMatchObject({ snapshot_revision: 3, incident: null, incident_revision: null,
+    decision: { route: "escalate", reason: "issue_resolved", text: null } });
+  expect(closed.history.some((run: { run_id: string; review: { disposition: string } | null }) =>
+    run.run_id === detail.run_id && run.review?.disposition === "accepted_unchanged")).toBeTruthy();
+
 });

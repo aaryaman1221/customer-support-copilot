@@ -1,0 +1,37 @@
+source_id	plan	message
+refund-policy@v2#window		What's my deadline to ask for my subscription payment back?
+refund-policy@v2#window		Can I request a refund after buying this ten days ago?
+refund-policy@v2#window		How many days after the purchase is it too late to send a refund request?
+refund-policy@v2#window		I just bought a license. What is the return window?
+refund-policy@v2#window		When is the last day I can apply to get reimbursed for the subscription?
+refund-policy@v2#window		Is there a cutoff for submitting a claim for my membership fee?
+refund-guide@v1#bank-timing		How long between approval of the refund and money at the bank?
+refund-guide@v1#bank-timing		Customer support okayed the payment reversal. When will my account see the credit?
+refund-guide@v1#bank-timing		When should my approved reimbursement show up on my bank statement?
+billing-faq@v1#bank-timing		A refund was approved. How much additional time does my bank need?
+billing-plans@v1#starter	starter	Where can I change how often you bill me from monthly to yearly on Starter?
+billing-plans@v1#starter	starter	I use the entry plan and need to enable an annual subscription.
+billing-plans@v1#starter	starter	What menu changes the billing frequency to once a year?
+billing-plans@v1#pro	pro	Who handles moving my Pro workspace to annual payments?
+billing-plans@v1#pro	pro	Can our Pro team get changed from monthly to yearly billing?
+sync-guide@v1#sync-407		How should I fix error SYNC-407?
+sync-guide@v1#sync-407		My workspace stopped updating and displays code SYNC-407. How can I restore it?
+sync-guide@v1#sync-407		The integration is failing with SYNC-407; does it need reconnecting?
+sync-guide@v1#sync-407		The app says workspace sync has stopped. What are the recovery steps?
+none		Can I get an expedited payout for a closed savings account?
+none		Will you refund labor costs for migrating my workspace?
+none		Where is the invoice history on the guest dashboard?
+none		How do I delete the bank account I don't use anymore?
+none		Where can I find usage quotas for a Starter workspace?
+none		I want a three-year payment contract with a custom schedule.
+none		Can I use a bank transfer to buy a subscription for my overseas team?
+none		How do I add another admin to the billing console?
+none		Can I get an alert when my balance gets too low to renew?
+none		Please remove the invoice recipient's middle name.
+none		Can you fix error INV-909 for the annual report?
+none		Our time zone will change next quarter. Will that affect automated invoicing?
+none		Where is the backup ZIP for deleted calendars?
+none		What information is stored in referral cookies?
+none		Can I get a copy of the business tax certificate?
+none		Will the tax rate change when we move overseas?
+none		Do you keep history of old email aliases?

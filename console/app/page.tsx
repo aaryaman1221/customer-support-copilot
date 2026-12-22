@@ -70,6 +70,7 @@ const reasons: Record<string, string> = {
   payment_dispute: "Payment dispute needs agent review",
   conflicting_knowledge: "Approved articles give conflicting guidance",
   expired_knowledge: "Matching guidance has expired",
+  issue_resolved: "The customer reports that the issue is resolved",
   insufficient_evidence: "No eligible guidance supports an answer",
   missing_plan: "The customer’s plan determines the answer",
   model_abstained: "The model requested agent review",
@@ -221,6 +222,7 @@ function TicketDetail({ ticket, onChange, onIncident }: {
               <p className="muted">{ticket.incident_revision
                 ? `Draft uses approved incident update v${ticket.incident_revision}`
                 : incident.status === "candidate" ? "Incident candidate awaiting confirmation"
+                : !incident.draft_eligible ? "Related incident. Review this ticket independently."
                   : "Linked incident"}</p>
             </div>
             <div className="actions">

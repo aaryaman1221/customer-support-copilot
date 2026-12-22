@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "codex/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  regressions:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot-test
+          POSTGRES_DB: copilot_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U copilot -d copilot_test"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://copilot:copilot-test@127.0.0.1:55432/copilot_test
+      COPILOT_INCIDENT_DETECTOR: lexical
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - name: Install Python dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install '.[drafting,review]'
+      - name: Replay and unit tests
+        run: |
+          .venv/bin/python -m support_copilot replay
+          .venv/bin/python -m unittest discover -s tests -v
+      - name: Migrate Postgres
+        run: .venv/bin/alembic upgrade head
+      - name: Install and typecheck console
+        run: |
+          npm ci --prefix console
+          npm --prefix console run typecheck
+          npm --prefix console exec -- playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm --prefix console run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results
+          path: console/test-results
+          if-no-files-found: ignore

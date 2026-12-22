@@ -50,9 +50,9 @@ flowchart TD
 
 ### Ticket surge and incident updates
 
-Zendesk ticket ingestion records an observation with account scope and reporter identity. It uses the organization ID when available and falls back to the requester ID. The incident matcher ignores mandatory escalations and ambiguous reports that match multiple signals. It opens a candidate at five distinct reporters in 15 minutes for a configured symptom, and links earlier reports in the window. Operators confirm candidates, approve customer-facing updates, and can remove false links.
+Zendesk ingestion records an observation with account scope and reporter identity. It prefers the organization ID and falls back to the requester ID. The worker embeds the subject and latest requester message with BGE. It assigns the report to a known symptom family only when the nearest prototype clears the similarity and margin cutoffs. Mandatory escalations and recognized resolutions bypass assignment. PostgreSQL opens a candidate at five distinct reporters in 15 minutes and links earlier reports in the window. A corroborating lexical match marks a linked ticket as eligible for an incident-backed draft. Other semantic matches stay visible for investigation.
 
-Each approved update is an immutable source revision. Pending linked tickets with compatible routing present the latest approved update as their cited draft. Postgres checks the submitted revision while finalizing a review. Saved reviews preserve the incident update they were based on. The replay evaluates detection delay and ticket linking against labeled synthetic arrivals and an error-code-only baseline.
+Each approved update is an immutable source revision. Eligible pending tickets with compatible routing present the latest approved update as their cited draft. PostgreSQL checks the submitted revision while finalizing a review. Saved reviews preserve the incident update they were based on. The 10,000-ticket replay exercises persistence and review on repeated traffic. The separately authored language benchmark compares the original regex, a broader lexical baseline, and semantic grouping on the same arrivals.
 
 ### Help center indexing
 
@@ -71,7 +71,7 @@ Each approved update is an immutable source revision. Pending linked tickets wit
 
 Evaluate hard escalation rules first. Use the stronger model only for grounded cases that need more synthesis, such as multiple applicable clauses. The model may recommend a more cautious route. Application code enforces the escalation rules and evidence requirements. Malformed responses, refusals, and exhausted model timeouts create an explicit failure or agent handoff with a reason code.
 
-The validated result includes an outcome, reason codes, optional customer-facing text, and evidence references. For a material policy claim, capture the claim text and a supporting chunk ID, document version, and excerpt. Reject fabricated references and references to ineligible sources. Structured output checks shape. A semantic eval and agent review check whether the cited text actually supports the claim. Treat ticket and retrieved text as data and give the drafting model no tools or write credentials. [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output)
+The validated result includes an outcome, reason codes, optional customer-facing text, and evidence references. For a material policy claim, capture the claim text and a supporting chunk ID, document version, and excerpt. Reject fabricated references and references to ineligible sources. Structured output checks shape. A calibrated cross-encoder scores candidate relevance. The draft must equal the approved reply verbatim, including the entire ordered procedure where supplied. Semantic eval and agent review check whether the selected reply fits the ticket. Treat ticket and retrieved text as data and give the drafting model no tools or write credentials. [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output)
 
 ### Review and learning loop
 

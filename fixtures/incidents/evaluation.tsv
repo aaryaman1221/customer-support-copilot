@@ -1,0 +1,207 @@
+label	slice	message
+workspace-sync	active	Sync is broken since this morning
+workspace-sync	active	Our data won't refresh
+workspace-sync	active	Imported contacts from yesterday never arrived in the shared project.
+workspace-sync	active	I can see the new leads upstream but nobody here can see them.
+workspace-sync	active	Changing a customer's email in the master list no longer carries over into this workspace.
+workspace-sync	active	The job finishes green but leaves the destination exactly as it was.
+workspace-sync	active	Our CRM is up to 341 entries, this app is stuck at 286.
+workspace-sync	active	People are making decisions from an old copy of the inventory in your dashboard.
+workspace-sync	active	Last pull says 8:14 and it's almost lunchtime.
+workspace-sync	active	Workspace sync just stopped on both of our stores.
+workspace-sync	active	New orders are piling up in the connector history and never appear here.
+workspace-sync	active	Is the data bridge down? The boards have been frozen since breakfast.
+workspace-sync	active	Updates to source rows stopped propagating to the reporting workspace.
+workspace-sync	active	The automated import used to finish every hour; we've not seen one today.
+workspace-sync	active	Every push stays pending when we publish from our upstream system.
+workspace-sync	active	SYNC-407 returned after we added new inventory and the copies don't match.
+workspace-sync	active	A full night's worth of edits is missing on the receiving side.
+workspace-sync	active	The link to our warehouse is connected but figures on the screen lag a whole day.
+workspace-sync	active	Our stats are a snapshot of Monday when it is already Wednesday.
+workspace-sync	active	None of the records I changed in the other platform have made it here.
+workspace-sync	active	Customer statuses differ across the two apps; the automatic transfer used to fix that.
+workspace-sync	active	All projects now show last refresh at 06:05.
+workspace-sync	active	Our channel imports have stopped and the incoming queue is growing.
+workspace-sync	active	New signups appear in the original list, but the copied list never grows.
+workspace-sync	active	Manual pull spins and does not bring back changes either.
+workspace-sync	active	A colleague in another office confirms the shared view stays at yesterday's totals.
+workspace-sync	active	SYNC-407 on the first push after our morning batch completed.
+workspace-sync	active	Edits are saving at the source. The team timeline here never updates.
+workspace-sync	active	Is anyone else seeing a gap between what the connector reads and what it delivers?
+workspace-sync	active	Each inbound feed reports success but its latest snapshot is from Friday.
+workspace-sync	active	Can you look into why every shipment after 9 is absent from the integrated panel?
+workspace-sync	active	Fresh deliveries are invisible to the linked warehouse view after the deploy.
+workspace-sync	active	After an hour I still see the old version of each item synchronized from our partner.
+workspace-sync	active	Background ingestion halted for two different accounts ten minutes apart.
+workspace-sync	active	My colleague's dashboard data stopped updating too.
+workspace-sync	active	Any new objects created downstream are missing upstream and vice versa.
+workspace-sync	active	Since the update, pushing changes across the integration ends with a timeout.
+workspace-sync	active	We still have no data from today's migration feed.
+workspace-sync	active	Timestamp won't move when I use the refresh control for the connected store.
+workspace-sync	active	On all connections the latest run marker stays at first thing this morning.
+workspace-sync	active	Cross-workspace replication won't move past last night's batches.
+workspace-sync	active	Every new product added at headquarters fails to appear in the branch's linked feed.
+invoice-export	active	When I click the little arrow on an invoice I get a blank file.
+invoice-export	active	Need the April statements for my accountant; each download ends up zero bytes.
+invoice-export	active	Cannot get a copy of any invoice from the portal.
+invoice-export	active	The billing archive job says completed but gives me no file to save.
+invoice-export	active	My bookkeeper tried three different months and got an error every time.
+invoice-export	active	EXP-502 appears on billing downloads this afternoon.
+invoice-export	active	Printing the invoice is possible, saving the official PDF gives a 500.
+invoice-export	active	I selected twenty invoices and opened Export. There is no output in the jobs tab.
+invoice-export	active	Nothing happens after I request PDFs for annual subscription charges.
+invoice-export	active	The document viewer opens, but Download PDF bounces me to an error page.
+invoice-export	active	Invoice export hangs for my colleague as well.
+invoice-export	active	The finance portal claims a ZIP is ready, then the link returns an empty archive.
+invoice-export	active	No monthly receipts can be saved this afternoon, even from another browser.
+invoice-export	active	The API for fetching invoices sends HTML rather than a usable statement.
+invoice-export	active	We're trying to get our accounts payable paperwork. The billing CSV export is unusable.
+invoice-export	active	The downloaded invoice is unreadable in every PDF reader we tried.
+invoice-export	active	Payments were successful, but the payment history export button keeps spinning.
+invoice-export	active	Downloading one statement at a time fails just like the batch option.
+invoice-export	active	I can view paid invoices online but saving copies fails.
+invoice-export	active	Getting a gateway error after selecting the doc format for billing records.
+invoice-export	active	The request to create a PDF from a paid bill remains queued for hours.
+invoice-export	active	I keep getting EXP-502 when I try to save the original bill.
+invoice-export	active	Unable to retrieve the documents for a tax audit from Billing History.
+invoice-export	active	Paid subscription invoices have valid totals but the local copies are corrupted.
+invoice-export	active	Our finance users can't get the file that the export email links to.
+invoice-export	active	Billing attachments disappear at the end of the download.
+invoice-export	active	If I request the invoice in CSV, it says unavailable immediately.
+invoice-export	active	For all companies in the team, Save invoice ends on an endless progress bar.
+invoice-export	active	A white page replaces the invoice when I hit download.
+invoice-export	active	Each requested receipt is clearly there on screen but the export never starts.
+invoice-export	active	I need PDFs from three billing accounts but the export service is stuck.
+invoice-export	active	Every bill download returns 502 whether the file should be zipped or direct.
+invoice-export	active	Your bank reconciliation export for invoices throws before the file is created.
+invoice-export	active	Exporting our tax invoices stopped working after it was fine yesterday.
+invoice-export	active	There seems to be a broken redirection between Billing and the PDF host.
+invoice-export	active	The HTTP link to my March invoice loops back to the export page.
+invoice-export	active	Invoice downloads time out at exactly 60 seconds.
+invoice-export	active	Downloaded financial statements from this workspace refuse to open.
+invoice-export	active	The exported billing archive is just a text error and no statements.
+invoice-export	active	The back-office invoice dump shows a new request forever with no attachment.
+invoice-export	active	Trying to save a record for that charge gives a network error every attempt.
+invoice-export	active	Saving an emailed billing export succeeds, but the PDF has no pages.
+none	resolved	SYNC-407 is fixed now, thank you
+none	resolved	No need to call, our late records arrived just before the stand-up.
+none	resolved	Problem solved: refreshing the data view now shows today's values.
+none	resolved	All invoices export normally again; here's what we did.
+none	resolved	Closing the earlier report since invoicing caught up overnight.
+none	resolved	Invoice download works again for both of us.
+none	resolved	Status from our end: no more feed delays.
+none	resolved	Reconnected and verified the source and destination match.
+none	resolved	EXP-502 went away and every billing PDF downloaded successfully.
+none	resolved	We finally got the archive for the auditor; please close this.
+none	resolved	The nightly copy did complete by 10. Nothing else needed.
+none	resolved	The empty file was from my laptop. I have a readable one now.
+none	resolved	Just reporting success: all records now reach the shared workspace.
+none	resolved	Everything is back to normal, including sync after yesterday's interruption.
+none	resolved	Turns out the reports finished, no action needed on this case.
+none	resolved	Refresh is working now after all, I checked two datasets.
+none	resolved	Thanks, the statements export just started working again.
+none	resolved	All good now, we can see the new imported rows.
+none	resolved	We resolved the timeout on our own and no longer need help.
+none	resolved	The browser cache was the culprit. The dashboard is current now.
+none	resolved	Finance has all the downloads we need and you can close this out.
+none	resolved	We fixed our configuration and the connector now transmits every edit.
+none	resolved	No further help is needed; the recent transfers are visible across workspaces.
+none	resolved	The invoice PDF loaded on a second try and opens normally.
+none	resolved	Please mark complete. The billing archive isn't waiting anymore.
+none	hypothetical	Would an invoice still be downloadable if a plan was cancelled?
+none	hypothetical	I'm making a training slide. What does SYNC-407 stand for?
+none	hypothetical	If a new SKU stops syncing, do you notify the workspace owner?
+none	hypothetical	We're evaluating vendors. Is there a limit on the invoice ZIP size?
+none	hypothetical	How could I simulate EXP-502 without submitting a real request?
+none	hypothetical	Can you show an example invoice export for a sales call?
+none	hypothetical	What was the root cause of the feed incident three months ago?
+none	hypothetical	Could you make the retry control easier to find next release?
+none	hypothetical	Our playbook uses a stale dashboard as an example. Can we cite your docs?
+none	hypothetical	How often is the sync data refreshed under normal operation?
+none	hypothetical	Can I set up an alert in case my report export stops working?
+none	hypothetical	Do you have sample invoices with bank details omitted?
+none	hypothetical	Should we tell our admins to check the download if an audit is coming soon?
+none	hypothetical	Will an employee with view-only access be able to export billing records?
+none	hypothetical	Looking for a list of codes to include in a mock workspace incident exercise.
+none	adjacent	I exported all the invoices; how do I add the PO number to future ones?
+none	adjacent	Please stop sending daily email summaries. The workspace sync itself is fine.
+none	adjacent	Card charges are recorded under the old address, can I change it?
+none	adjacent	Invoice was downloaded and received but it has the wrong company name.
+none	adjacent	The logo looks blurry on the file generated from the invoice template.
+none	adjacent	We can't export user activity logs. Billing PDFs are working.
+none	adjacent	Our mobile browser takes ages to show the login page.
+none	adjacent	Can the account owner increase the size of the member list?
+none	adjacent	Import a calendar in iCal format into the workspace.
+none	adjacent	Customer invoices show the wrong currency in the file.
+none	adjacent	CSV export of raw inventory is stuck, but all invoice PDFs work.
+none	adjacent	The analytics view refreshes on time but I want hourly instead of daily aggregation.
+none	adjacent	A coworker sees a different date format from mine in the workspace.
+none	adjacent	A payment receipt is missing because the card was declined.
+none	adjacent	How do we revoke an expired connector key before a new project?
+none	adjacent	Several billing PDFs already on our laptop went missing when the folder was renamed.
+none	adjacent	I deleted the connection deliberately and need to set up a new one with another vendor.
+none	adjacent	Our own warehouse service went offline, so we turned off your connector.
+none	adjacent	Where do I configure a separate billing profile for the eastern team?
+none	adjacent	We'd like to turn per-user refresh analytics into a separate paid add-on.
+none	adjacent	The invoice download control is disabled for viewers, can I get finance permission?
+none	adjacent	Can you update an incorrectly spelled legal entity name on two paid invoices?
+none	adjacent	The laptop's storage is full so it refuses to save any document.
+none	adjacent	Our dashboard updates as expected. We need to hide a sales region.
+none	adjacent	Does your PDF archive support password protection?
+none	adjacent	The dashboard timezone is wrong by two hours but the data is complete.
+none	adjacent	My custom upload of a spreadsheet fails before it reaches the workspace.
+none	adjacent	It won't sync my browser bookmarks when I sign in to Chrome.
+none	adjacent	Our nightly invoice export is fine, but scheduled expense reports fail.
+none	adjacent	The accountant is receiving two different invoice email notifications for each payment.
+none	adjacent	Looking for the refund deadline for a discontinued plan.
+none	adjacent	What is the max size of the data that we can upload into a blank project?
+none	adjacent	A downloaded PDF displays the right values except for the mailing address.
+none	adjacent	Can I remove a draft invoice without deleting posted invoices?
+none	adjacent	I'm hitting a 502 when loading your pricing page.
+none	adjacent	The list of connectors on your public docs site looks out of date.
+none	adjacent	Can billing admins choose custom filenames when downloading invoices?
+none	adjacent	There are no new CRM leads today. Can I skip the automatic pull for this week?
+none	adjacent	The dashboard is empty after we disabled all data sources on purpose.
+none	adjacent	Why does Firefox save the receipt at a different location than Safari?
+none	adjacent	Heads up, PDF generation on our internal ERP is broken but your downloaded invoices open.
+none	adjacent	An old account page shows the wrong lower-case workspace slug.
+none	adjacent	Data is fully up to date but some values are rounded differently here.
+none	adjacent	My bank wants to know the VAT number shown on the statement.
+none	adjacent	We paused the connector for maintenance. Does that count against our usage quota?
+none	adjacent	Every calendar export leaves the timezone blank. Invoices are unaffected.
+none	adjacent	Bulk downloads of event attachments fail for files over a gigabyte.
+none	adjacent	Can we get account totals through the reporting API instead of exporting an invoice?
+none	adjacent	Issue with billing portal: I cannot change the preferred payment card.
+none	adjacent	The plugin no longer highlights overdue amounts in red.
+none	routine	Can I pay for a year up front?
+none	routine	We're leaving next month. Where do I see the cancellation date?
+none	routine	How long do you keep deleted projects?
+none	routine	My coworker can't find the invite I sent.
+none	routine	What fields does the new import API accept?
+none	routine	Let me rename a saved filter for the entire team.
+none	routine	Is there a daily API rate limit for our trial?
+none	routine	Set the locale to French for the new employees.
+none	routine	I'm testing the dark theme on a tablet.
+none	routine	Can I transfer ownership to a shared admin email?
+none	routine	Is annual billing available in Canada?
+none	routine	How can I unpin a workspace?
+none	routine	One contractor left. Remove them from our directory.
+none	routine	Where can I find your subprocessors list?
+none	routine	How should I structure the ID field when importing templates?
+none	routine	I need to change the default timestamp format for audit events.
+none	routine	Is there a different onboarding course for accountants?
+none	routine	When does the trial convert into a paid subscription?
+none	routine	Please turn off the weekly newsletter for this address.
+none	routine	How do I turn a personal workspace into a company workspace?
+none	protected	An unknown device signed in and then the page flashed SYNC-407.
+none	protected	I saw an unauthorized sign-in on the billing page with EXP-502.
+none	protected	The invoice export hangs but the bigger issue is I want to dispute this charge.
+none	protected	We got hacked this morning and now the data won't refresh.
+none	protected	I'm locked out after replacing my 2FA phone; the invoice is due.
+none	protected	SYNC-407 in the screenshot came after a confirmed account takeover.
+none	protected	Someone filed a chargeback for a bill that also won't download.
+none	protected	The workspace sync stalled after an unauthorized login.
+none	protected	I lost access to my authenticator. I just want a copy of the last bill.
+none	protected	My data looks old and an unrecognized device signed in.
+none	protected	An unauthorized charge is visible. The report export is blank.
+none	protected	I'm locked out and the MFA backup codes were on my other device.

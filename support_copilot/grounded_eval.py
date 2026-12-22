@@ -18,7 +18,7 @@ from .domain import Route
 from .drafting import DEFAULT_MODEL, PROMPT_REVISION, DraftResult, GeminiModel
 from .drafting import grounded_decide, ticket_context
 from .knowledge import load_knowledge
-from .pipeline import decide
+from .pipeline import MIN_RELEVANCE, decide
 from .replay import citation_problems, decision_problems, load_cases
 from .search import (
     CANDIDATES, DENSE_MAX_LENGTH, DENSE_MODEL, FUSION_K, RERANK_MODEL, SPARSE_MODEL, VARIANTS,
@@ -119,12 +119,14 @@ def usage(attempt):
 
 def evaluate_case(case, knowledge, variant, retrieval, drafter, judge):
     ranked = retrieval["rankings"][variant]
+    relevance = retrieval["relevance"][variant]
     start = perf_counter()
     if drafter:
-        result = grounded_decide(case.ticket, knowledge, ranked, drafter)
+        result = grounded_decide(case.ticket, knowledge, ranked, drafter, relevance=relevance)
     else:
-        result = DraftResult(decide(case.ticket, knowledge.values(), ranked_ids=ranked))
-    draft_ms = (perf_counter() - start) * 1000 + retrieval["latency_ms"][variant]
+        result = DraftResult(decide(case.ticket, knowledge.values(), ranked_ids=ranked, relevance=relevance))
+    draft_ms = ((perf_counter() - start) * 1000 + retrieval["latency_ms"][variant]
+                + retrieval["gate_latency_ms"][variant])
     decision = result.decision
     problems = decision_problems(case, decision)
     citations = citation_problems(case, decision, knowledge, extractive=drafter is None)
@@ -256,6 +258,7 @@ def main():
         "retrieval_settings": {
             "sparse": SPARSE_MODEL, "dense": DENSE_MODEL, "dense_max_length": DENSE_MAX_LENGTH,
             "reranker": RERANK_MODEL, "candidate_depth": CANDIDATES, "rrf_k": FUSION_K,
+            "minimum_relevance_logit": MIN_RELEVANCE,
         },
         "retrieval_summary": summarize_retrieval(retrieval),
         "draft_model": args.model if drafter else None,

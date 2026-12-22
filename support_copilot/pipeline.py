@@ -1,8 +1,13 @@
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from .domain import Chunk, Citation, Decision, Reason, Route, Ticket
-from .retrieval import SearchHit, bm25, has_lexical_support, tokenize
+from .incident_detection import resolved_report
+from .retrieval import ERROR_CODE, bm25, has_lexical_support, tokenize
+
+
+# Raw cross-encoder logit. See fixtures/incidents/evidence-calibration.tsv.
+MIN_RELEVANCE = -5.5
 
 
 ESCALATION_RULES = (
@@ -33,26 +38,35 @@ def mandatory_escalation(query: str) -> Reason | None:
 def decide(
     ticket: Ticket, knowledge: Iterable[Chunk], *,
     ranked_ids: Iterable[str] | None = None,
+    relevance: Mapping[str, float] | None = None,
 ) -> Decision:
     if reason := mandatory_escalation(ticket.query):
         return Decision(Route.ESCALATE, reason)
+
+    if resolved_report(ticket):
+        return Decision(Route.ESCALATE, Reason.ISSUE_RESOLVED)
 
     applicable = [chunk for chunk in knowledge if chunk.applicable(ticket)]
     active = [chunk for chunk in applicable if chunk.active(ticket)]
     query_terms = set(tokenize(ticket.query))
     if ranked_ids is None:
         hits = bm25(query_terms, active)
+        retrieved = tuple(hit.chunk.source_id for hit in hits)
+        best = next((hit.chunk for hit in hits if has_lexical_support(query_terms, hit)), None)
     else:
+        if relevance is None:
+            raise ValueError("semantic rankings require cross-encoder relevance scores")
         eligible = {chunk.source_id: chunk for chunk in active}
-        hits = []
-        for source_id in dict.fromkeys(ranked_ids):
-            if (chunk := eligible.get(source_id)) is not None:
-                terms = tokenize(f"{chunk.title} {chunk.heading} {chunk.text}")
-                hits.append(SearchHit(chunk, 0.0, frozenset(query_terms.intersection(terms))))
-            if len(hits) == 5:
-                break
-    retrieved = tuple(hit.chunk.source_id for hit in hits)
-    best = next((hit.chunk for hit in hits if has_lexical_support(query_terms, hit)), None)
+        retrieved = tuple(key for key in dict.fromkeys(ranked_ids) if key in eligible)[:5]
+        codes = {term for term in query_terms if ERROR_CODE.fullmatch(term)}
+        supported = []
+        for key in retrieved:
+            chunk = eligible[key]
+            terms = set(tokenize(f"{chunk.title} {chunk.heading} {chunk.text}"))
+            if codes <= terms and (codes or relevance.get(key, float("-inf")) >= MIN_RELEVANCE):
+                supported.append(chunk)
+        best = max(supported, key=lambda chunk: relevance.get(chunk.source_id, float("-inf")),
+                   default=None)
 
     if best is None:
         expired = [chunk for chunk in applicable if not chunk.active(ticket)]

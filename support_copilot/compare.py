@@ -6,6 +6,7 @@ import argparse
 import json
 import statistics
 from pathlib import Path
+from time import perf_counter
 
 from .domain import Route
 from .knowledge import load_knowledge
@@ -26,12 +27,17 @@ def run(cases, knowledge, *, qdrant_url=None):
     ) as index:
         for case in cases:
             ranks, times = rank_ticket(index, case.ticket, knowledge)
+            relevance, gate_times = {}, {}
+            for variant in VARIANTS:
+                started = perf_counter()
+                relevance[variant] = index.relevance(case.ticket.query, ranks[variant][:5])
+                gate_times[variant] = (perf_counter() - started) * 1000
             labels = list(dict.fromkeys(anchor.source_id for anchor in case.evidence))
             records.append({
                 "case_id": case.ticket.id, "slice": case.slice,
                 "expected_route": case.route.value, "evidence_ids": labels,
                 "rankings": {variant: ranks[variant][:5] for variant in VARIANTS},
-                "latency_ms": times,
+                "latency_ms": times, "relevance": relevance, "gate_latency_ms": gate_times,
             })
     return records
 

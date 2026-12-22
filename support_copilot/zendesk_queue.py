@@ -63,7 +63,8 @@ class ZendeskQueue:
             """), params).mappings().one_or_none()
             return dict(row) if row else None
 
-    def complete(self, job: dict, ticket: Ticket, provenance: dict, reporter: str | None = None):
+    def complete(self, job: dict, ticket: Ticket, provenance: dict, reporter: str | None = None,
+                 signal: str | None = None, *, draft_eligible: bool = False):
         with self.engine.begin() as conn:
             params = {"id": job["id"], "lease_token": job["lease_token"]}
             current_run = lock_ticket(conn, ticket.id)
@@ -84,7 +85,9 @@ class ZendeskQueue:
             else:
                 changed = current["fingerprint"] != fingerprint(asdict(ticket))
                 revision = current["snapshot_revision"] + int(changed)
-            observation = Observation(f"zendesk:{job['account_id']}", reporter, job["received_at"]) if reporter else None
+            observation = (Observation(f"zendesk:{job['account_id']}", reporter,
+                                       job["received_at"], signal, draft_eligible=draft_eligible)
+                           if reporter else None)
             run_id, _ = enqueue_run(conn, ticket, revision, provenance, current_run, observation=observation)
             conn.execute(text("""
                 UPDATE zendesk_deliveries SET status = 'done', run_id = :run_id,

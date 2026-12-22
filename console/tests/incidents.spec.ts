@@ -9,10 +9,11 @@ test.use({ actionTimeout: 10_000 });
 test("replays a support surge and refreshes drafts from approved incident updates", async ({ page, request }) => {
   const namespace = randomBytes(5).toString("hex");
   const count = process.env.COPILOT_INCIDENT_REPLAY_TICKETS ?? "550";
-  test.setTimeout(180_000);
+  const replayTimeout = Number(count) >= 10000 ? 360_000 : 120_000;
+  test.setTimeout(replayTimeout + 60_000);
   const report = JSON.parse(execFileSync(resolve(root, ".venv/bin/python"), [
     "-m", "support_copilot.incident_replay", "--tickets", count, "--namespace", namespace,
-  ], { cwd: root, encoding: "utf8" }));
+  ], { cwd: root, encoding: "utf8", timeout: replayTimeout }));
   await test.info().attach("incident replay metrics", {
     body: JSON.stringify(report, null, 2), contentType: "application/json",
   });

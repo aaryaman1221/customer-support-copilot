@@ -1,26 +1,14 @@
 """Group reports online and expose versioned, operator-approved incident updates."""
-import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from .domain import Reason, Route, Ticket
-from .pipeline import mandatory_escalation
+from .incident_detection import MIN_REPORTERS, TITLES, WINDOW, resolved_report
 from .workflow_errors import Conflict, NotFound
 
-WINDOW = timedelta(minutes=15)
-MIN_REPORTERS = 5
-SIGNALS = {
-    "workspace-sync": ("Workspace sync", re.compile(
-        r"\bsync-407\b|\b(?:workspace sync (?:stopped|stalled)|"
-        r"dashboard (?:data )?(?:stopped updating|is still showing (?:old|yesterday[’']s) data)|"
-        r"new records (?:aren[’']t|are not) syncing)\b", re.I)),
-    "invoice-export": ("Invoice exports", re.compile(
-        r"\bexp-502\b|\b(?:invoice export (?:fails|hangs|is stuck)|"
-        r"invoice downloads? (?:fail|fails|time out))\b", re.I)),
-}
 INCIDENT_DRAFT_REASONS = (Reason.SUPPORTED, Reason.INSUFFICIENT_EVIDENCE)
 
 
@@ -29,29 +17,43 @@ class Observation:
     scope: str
     reporter: str
     at: datetime
-
-
-def ticket_signal(ticket: Ticket) -> str | None:
-    if mandatory_escalation(ticket.query):
-        return None
-    matches = [key for key, (_, pattern) in SIGNALS.items() if pattern.search(ticket.query)]
-    return matches[0] if len(matches) == 1 else None
+    signal: str | None
+    exclude_resolved: bool = True
+    draft_eligible: bool = True
 
 
 def observe(conn: Connection, ticket: Ticket, observation: Observation) -> None:
-    signal = ticket_signal(ticket)
+    if resolved_report(ticket) and observation.exclude_resolved:
+        conn.execute(text("""
+            UPDATE incident_reports SET excluded_at = :at
+            WHERE ticket_id = :ticket AND excluded_at IS NULL
+        """), {"ticket": ticket.id, "at": observation.at})
+        return
+    signal = observation.signal
+
+    params = {"ticket": ticket.id, "scope": observation.scope, "reporter": observation.reporter,
+              "at": observation.at, "since": observation.at - WINDOW, "signal": signal,
+              "draft_eligible": observation.draft_eligible}
+    # Recheck draft eligibility against the latest observed snapshot. Keep the
+    # existing association available for the reviewer to inspect or unlink.
+    if observation.exclude_resolved:
+        existing = conn.execute(text("""
+            UPDATE incident_reports SET draft_eligible =
+                :draft_eligible AND signal IS NOT DISTINCT FROM :signal
+            WHERE ticket_id = :ticket AND excluded_at IS NULL
+        """), params)
+        if existing.rowcount:
+            return
     if signal is None:
         return
 
-    params = {"ticket": ticket.id, "scope": observation.scope, "reporter": observation.reporter,
-              "at": observation.at, "since": observation.at - WINDOW, "signal": signal}
     # The ticket lock is already held by enqueue_run. Serialize per signal as well,
     # so concurrent tickets count committed peers and open one candidate.
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                  {"key": f"support-incident:{observation.scope}:{signal}"})
     if not conn.execute(text("""
-        INSERT INTO incident_reports (ticket_id, scope, signal, reporter, observed_at)
-        VALUES (:ticket, :scope, :signal, :reporter, :at)
+        INSERT INTO incident_reports (ticket_id, scope, signal, reporter, observed_at, draft_eligible)
+        VALUES (:ticket, :scope, :signal, :reporter, :at, :draft_eligible)
         ON CONFLICT (ticket_id) DO NOTHING RETURNING ticket_id
     """), params).scalar_one_or_none():
         return
@@ -67,13 +69,13 @@ def observe(conn: Connection, ticket: Ticket, observation: Observation) -> None:
 
     window_end = conn.execute(text("""
         SELECT max(observed_at) FROM incident_reports
-        WHERE scope = :scope AND signal = :signal AND incident_id IS NULL
+        WHERE scope = :scope AND signal = :signal AND incident_id IS NULL AND excluded_at IS NULL
     """), params).scalar_one()
     params.update(at=window_end, since=window_end - WINDOW)
     burst = conn.execute(text("""
         SELECT count(DISTINCT reporter) AS reporters, min(observed_at) AS first_seen
         FROM incident_reports
-        WHERE scope = :scope AND signal = :signal AND incident_id IS NULL
+        WHERE scope = :scope AND signal = :signal AND incident_id IS NULL AND excluded_at IS NULL
             AND observed_at BETWEEN :since AND :at
     """), params).mappings().one()
     if burst["reporters"] < MIN_REPORTERS:
@@ -81,17 +83,17 @@ def observe(conn: Connection, ticket: Ticket, observation: Observation) -> None:
     incident_id = conn.execute(text("""
         INSERT INTO support_incidents (scope, signal, title, first_seen_at, detected_at)
         VALUES (:scope, :signal, :title, :first_seen, :at) RETURNING id
-    """), {**params, "title": SIGNALS[signal][0], "first_seen": burst["first_seen"]}).scalar_one()
+    """), {**params, "title": TITLES[signal], "first_seen": burst["first_seen"]}).scalar_one()
     conn.execute(text("""
         UPDATE incident_reports SET incident_id = :incident
-        WHERE scope = :scope AND signal = :signal AND incident_id IS NULL
+        WHERE scope = :scope AND signal = :signal AND incident_id IS NULL AND excluded_at IS NULL
             AND observed_at BETWEEN :since AND :at
     """), {**params, "incident": incident_id})
 
 
 def ticket_incident(conn: Connection, ticket_id: str, *, lock: bool = False) -> dict | None:
     query = """
-        SELECT i.id, i.title, i.status, i.revision, u.phase, u.body
+        SELECT i.id, i.title, i.status, i.revision, u.phase, u.body, r.draft_eligible
         FROM incident_reports r JOIN support_incidents i ON i.id = r.incident_id
         LEFT JOIN incident_updates u ON (u.incident_id, u.revision) = (i.id, i.revision)
         WHERE r.ticket_id = :ticket AND r.excluded_at IS NULL
@@ -109,7 +111,7 @@ def ticket_incident(conn: Connection, ticket_id: str, *, lock: bool = False) -> 
 
 def apply_update(decision: dict | None, incident: dict | None) -> tuple[dict | None, int | None]:
     if (decision is None or decision["reason"] not in INCIDENT_DRAFT_REASONS
-            or not incident or not incident["body"]):
+            or not incident or not incident["body"] or not incident.get("draft_eligible", True)):
         return decision, None
     revision = incident["revision"]
     return {

@@ -7,9 +7,10 @@ from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter, sleep
 
-from .domain import Reason, Ticket
+from .domain import Decision, Reason, Route, Ticket
+from .incident_detection import IncidentDetector, latest_requester, lexical_signal, resolved_report
 from .knowledge import load_knowledge
-from .pipeline import decide
+from .pipeline import MIN_RELEVANCE, decide, mandatory_escalation
 from .review_store import MAX_ATTEMPTS, Conflict, ReviewStore, fingerprint, open_database
 from .zendesk import ID_PATTERN, ReadError, ZendeskReader, parse_ticket_id, read_client
 from .zendesk_queue import ZendeskQueue
@@ -39,13 +40,16 @@ class DraftPipeline:
             self.provenance.update({
                 "retriever": retriever, "draft_model": os.getenv("COPILOT_DRAFT_MODEL") or DEFAULT_MODEL,
                 "prompt_revision": PROMPT_REVISION, "dense_model": DENSE_MODEL,
+                "minimum_relevance_logit": MIN_RELEVANCE,
                 "sparse_model": SPARSE_MODEL, "reranker": RERANK_MODEL,
             })
 
     def process(self, ticket: Ticket, resources: ExitStack):
         started = perf_counter()
         telemetry = {}
-        if self.provenance["provider"] == "extractive":
+        if reason := mandatory_escalation(ticket.query):
+            decision = Decision(Route.ESCALATE, reason)
+        elif resolved_report(ticket) or self.provenance["provider"] == "extractive":
             decision = decide(ticket, self.knowledge.values())
         else:
             from .drafting import grounded_decide
@@ -54,8 +58,10 @@ class DraftPipeline:
 
             self._start_gemini(resources)
             ranks, _ = rank_ticket(self.index, ticket, self.knowledge)
+            ranked = ranks[self.provenance["retriever"]][:5]
             result = grounded_decide(
-                ticket, self.knowledge, ranks[self.provenance["retriever"]], self.model,
+                ticket, self.knowledge, ranked, self.model,
+                relevance=self.index.relevance(ticket.query, ranked),
             )
             decision = result.decision
             telemetry["model_attempt"] = usage(result.attempt)
@@ -99,12 +105,13 @@ def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool, verbo
     key = fingerprint(pipeline.provenance)
     with ExitStack() as resources:
         account = os.getenv("ZENDESK_ACCOUNT_ID", "")
-        reader = None
+        reader = detector = None
         if base_url := (os.getenv("ZENDESK_BASE_URL") if include_zendesk else None):
             if not ID_PATTERN.fullmatch(account):
                 raise ValueError("Set ZENDESK_ACCOUNT_ID for the Zendesk worker")
             field = os.getenv("ZENDESK_PLAN_FIELD_ID")
             client = resources.enter_context(read_client(base_url, os.getenv("ZENDESK_READ_TOKEN", "")))
+            detector = IncidentDetector(os.getenv("COPILOT_INCIDENT_DETECTOR", "embedding"))
             reader = ZendeskReader(client, account, parse_ticket_id(field) if field else None)
         intake = ZendeskQueue(store.engine)
         while True:
@@ -118,7 +125,17 @@ def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool, verbo
                     print(f"Zendesk delivery {delivery['id']} attempt {delivery['attempts']}: {error.code}",
                           flush=True)
                 else:
-                    intake.complete(delivery, snapshot, pipeline.provenance, reporter)
+                    try:
+                        signal = detector.predict([snapshot])[0] if reporter else None
+                    except Exception as error:
+                        intake.fail(delivery, "incident_detector_unavailable", retry=True)
+                        print(f"Incident classification failed ({type(error).__name__})", flush=True)
+                    else:
+                        corroborated = bool(signal and lexical_signal(
+                            f"{snapshot.subject}\n{latest_requester(snapshot)}".strip(),
+                        ) == signal)
+                        intake.complete(delivery, snapshot, pipeline.provenance, reporter, signal,
+                                        draft_eligible=corroborated)
             job = store.claim(key)
             if job is None:
                 if fetched:
@@ -165,7 +182,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=("extractive", "gemini"),
                         default=os.getenv("COPILOT_PROVIDER", "extractive"))
-    parser.add_argument("--retriever", default=os.getenv("COPILOT_RETRIEVER", "bm25"))
+    parser.add_argument("--retriever", default=os.getenv("COPILOT_RETRIEVER", "hybrid"))
     parser.add_argument("--knowledge", type=Path, default=FIXTURES / "knowledge/manifest.json")
     commands = parser.add_subparsers(dest="command", required=True)
     seed_parser = commands.add_parser("seed", help="queue ticket snapshots from a fixture file")
