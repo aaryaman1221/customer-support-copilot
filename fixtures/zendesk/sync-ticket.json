@@ -1,0 +1,26 @@
+{
+  "ticket": {
+    "id": 407,
+    "subject": "Zendesk simulator · SYNC-407",
+    "requester_id": 90,
+    "created_at": "2026-12-16T10:00:00Z",
+    "updated_at": "2026-12-16T10:04:00Z",
+    "custom_fields": []
+  },
+  "comments": [
+    {
+      "id": 12,
+      "created_at": "2026-12-16T10:04:00Z",
+      "author_id": 91,
+      "public": false,
+      "body": "Fictional internal handoff."
+    },
+    {
+      "id": 11,
+      "created_at": "2026-12-16T10:00:00Z",
+      "author_id": 90,
+      "public": true,
+      "body": "How do I fix SYNC-407?"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+[project]
+name = "customer-support-copilot"
+version = "0.1.0"
+description = "Offline baseline and replay suite for a customer support copilot"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[project.optional-dependencies]
+retrieval = ["qdrant-client>=1.14,<2", "fastembed>=0.9.1,<0.10"]
+benchmark = ["pyarrow>=18,<30", "pyndeval>=0.0.8,<1"]
+mps = ["torch>=2.7,<3", "transformers>=5.8,<5.16"]
+drafting = ["google-genai>=1.30,<3", "pydantic>=2,<3"]
+review = [
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
+    "uvicorn>=0.34,<1",
+    "sqlalchemy>=2,<3",
+    "alembic>=1.14,<2",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[tool.setuptools]
+packages = ["support_copilot"]

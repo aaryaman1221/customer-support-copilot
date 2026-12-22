@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.cache/
+retrieval-report.json
+grounded-report.json
+extractive-report.json
+freshstack-report.json
+build/
+*.egg-info/
+console/.next/
+console/next-env.d.ts
+console/node_modules/
+console/playwright-report/
+console/test-results/
+console/*.tsbuildinfo

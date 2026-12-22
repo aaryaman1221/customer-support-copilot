@@ -1,0 +1,67 @@
+{
+  "articles": [
+    {
+      "id": "sync-guide", "version": "v1", "title": "Workspace sync troubleshooting",
+      "file": "sync-guide.md", "status": "approved", "effective_from": "2026-01-01",
+      "sections": [
+        {
+          "id": "sync-407", "heading": "Fix SYNC-407",
+          "verbatim_reply": "Reconnect the workspace from Settings → Integrations, then select Retry sync."
+        }
+      ]
+    },
+    {
+      "id": "refund-policy", "version": "v1", "title": "Subscription refund policy",
+      "file": "refund-policy-v1.md", "status": "approved",
+      "effective_from": "2025-01-01", "effective_until": "2026-07-01",
+      "sections": [
+        {"id": "window", "heading": "Refund request window", "fact": {"key": "refund_window", "value": "60 calendar days"}}
+      ]
+    },
+    {
+      "id": "refund-policy", "version": "v2", "title": "Subscription refund policy",
+      "file": "refund-policy-v2.md", "status": "approved", "effective_from": "2026-07-01",
+      "sections": [
+        {"id": "window", "heading": "Refund request window", "fact": {"key": "refund_window", "value": "30 calendar days"}}
+      ]
+    },
+    {
+      "id": "billing-plans", "version": "v1", "title": "Switch to annual billing",
+      "file": "billing-plans.md", "status": "approved", "effective_from": "2026-01-01",
+      "sections": [
+        {"id": "starter", "heading": "Starter annual billing", "plans": ["starter"]},
+        {"id": "pro", "heading": "Pro annual billing", "plans": ["pro"]}
+      ]
+    },
+    {
+      "id": "refund-guide", "version": "v1", "title": "Approved refund processing",
+      "file": "refund-guide.md", "status": "approved", "effective_from": "2026-07-01",
+      "sections": [
+        {"id": "bank-timing", "heading": "Bank refund timing", "fact": {"key": "refund_processing", "value": "5 business days"}}
+      ]
+    },
+    {
+      "id": "billing-faq", "version": "v1", "title": "Billing FAQ",
+      "file": "billing-faq.md", "status": "approved", "effective_from": "2026-07-01",
+      "sections": [
+        {"id": "bank-timing", "heading": "Bank refund timing", "fact": {"key": "refund_processing", "value": "10 business days"}}
+      ]
+    },
+    {
+      "id": "account-access", "version": "v1", "title": "Account access",
+      "file": "account-access.md", "status": "approved", "effective_from": "2026-01-01",
+      "sections": [
+        {"id": "unknown-device", "heading": "Unknown device sign-in"},
+        {"id": "recovery", "heading": "Authenticator recovery"}
+      ]
+    },
+    {
+      "id": "legacy-invoices", "version": "v1", "title": "Legacy invoice export",
+      "file": "legacy-invoices.md", "status": "approved",
+      "effective_from": "2026-01-01", "effective_until": "2026-07-01",
+      "sections": [
+        {"id": "inv-231", "heading": "Legacy export error INV-231"}
+      ]
+    }
+  ]
+}
