@@ -103,6 +103,12 @@ def lexical_signal(text: str) -> str | None:
     return matching(text, TOPICS) if FAILURE.search(text) else None
 
 
+def corroborates(ticket: Ticket, family: str | None) -> bool:
+    return family is not None and lexical_signal(
+        f"{ticket.subject}\n{latest_requester(ticket)}".strip(),
+    ) == family
+
+
 class IncidentDetector:
     def __init__(self, mode: str):
         if mode not in {"embedding", "lexical", "legacy"}:

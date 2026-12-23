@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 from .domain import Ticket
 from .incident_detection import (
-    MIN_MARGIN, MIN_REPORTERS, MIN_SIMILARITY, MODEL, TITLES, WINDOW, IncidentDetector,
+    MIN_MARGIN, MIN_REPORTERS, MIN_SIMILARITY, MODEL, TITLES, WINDOW, IncidentDetector, corroborates,
 )
 from .incidents import Observation
 from .review_store import ReviewStore, open_database
@@ -85,19 +85,28 @@ def run(path: Path, seed: int) -> dict:
                 row = rows[ticket.id]
                 store.enqueue(ticket, 1, {"incident_eval": scope},
                               observation=Observation(scope, row["reporter"], row["at"], signal,
-                                                      exclude_resolved=mode != "legacy"))
+                                                      exclude_resolved=mode != "legacy",
+                                                      draft_eligible=corroborates(ticket, signal)))
             with engine.connect() as conn:
-                predictions = dict(conn.execute(text("""
-                    SELECT r.ticket_id, i.signal FROM incident_reports r
+                linked = conn.execute(text("""
+                    SELECT r.ticket_id, i.signal, r.draft_eligible FROM incident_reports r
                     JOIN support_incidents i ON i.id = r.incident_id
                     WHERE r.scope = :scope AND r.excluded_at IS NULL
-                """), {"scope": scope}).all())
+                """), {"scope": scope}).all()
                 detections = dict(conn.execute(text("""
                     SELECT signal, min(detected_at) FROM support_incidents
                     WHERE scope = :scope GROUP BY signal
                 """), {"scope": scope}).all())
-            results[mode] = {**assess(rows, predictions, detections),
-                             "classify_seconds_including_model_load": round(classify_seconds, 3)}
+            predictions = {ticket_id: signal for ticket_id, signal, _ in linked}
+            corroborated = {ticket_id: signal for ticket_id, signal, eligible in linked if eligible}
+            results[mode] = {
+                **assess(rows, predictions, detections),
+                "lexically_corroborated_links": {
+                    "total": len(corroborated),
+                    "correct": sum(rows[key]["label"] == signal for key, signal in corroborated.items()),
+                },
+                "classify_seconds_including_model_load": round(classify_seconds, 3),
+            }
         return {
             "dataset": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "seed": seed, "tickets": len(events), "slices": dict(Counter(row["slice"] for row in events)),

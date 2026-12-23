@@ -167,6 +167,22 @@ class GroundedDraftTests(unittest.TestCase):
                 self.assertEqual(result.decision.reason, reason)
                 self.assertEqual(generate.call_count, int(reason is Reason.SUPPORTED))
 
+    def test_refund_request_deadline_uses_the_request_window_over_bank_timing(self):
+        source = "refund-policy@v2#window"
+        bank_timing = "billing-faq@v1#bank-timing"
+        ticket = replace(self.cases["refund-current"].ticket, subject="",
+                         message="How long do I have to get my money back?")
+        quote = self.knowledge[source].text
+        model, _ = self.model({"outcome": "draft_reply", "claims": [{
+            "text": quote, "quote": quote, "source_id": source,
+        }]})
+        decision = grounded_decide(
+            ticket, self.knowledge, [bank_timing, source], model,
+            relevance={bank_timing: 0.16, source: -3.67},
+        ).decision
+        self.assertEqual(decision.text, quote)
+        self.assertEqual(decision.citations, (Citation(source, quote),))
+
     def test_summary_counts_missing_verdicts_separately_from_judge_errors(self):
         source = "refund-policy@v2#window"
         case = self.cases["refund-current"]

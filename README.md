@@ -4,7 +4,7 @@ A SaaS support team receives thousands of tickets a day. After a release breaks 
 
 The incident queue groups reports about a shared symptom, surfaces spikes across distinct reporters, and gives an agent the original tickets to inspect. Once the agent confirms the incident, an approved update becomes the cited draft for eligible linked tickets. Approving a newer update refreshes pending drafts and blocks reviews submitted against the old version. Individual tickets still get a cited help-center reply, a clarification, or an escalation. [Industry example from Datadog](https://www.datadoghq.com/blog/engineering/2023-03-08-deep-dive-into-incident-response/)
 
-[Replay 10,000 tickets](#replay-a-busy-support-shift) · [Incident detection results](#incident-language-benchmark) · [90-second demo](docs/incident-triage-demo.mp4) · [Run the console](#run-the-local-demo)
+[Replay 10,000 tickets](#replay-a-busy-support-shift) · [Incident detection results](#incident-language-benchmark) · [Hosted demo and 90-second video](https://aaryaman1221.github.io/customer-support-copilot/) · [Run the console](#run-the-local-demo)
 
 ## Replay a busy support shift
 
@@ -41,7 +41,7 @@ The benchmark replayed **206 distinct fictional messages**, including 42 active 
 | Expanded lexical | 9/12 links correct, 75.0% precision, 21.4% recall | 783 s | 12/18 correct, 66.7% precision, 28.6% recall | 279 s |
 | Embedding groups | 21/41 correct, 51.2% precision, 50.0% recall | 270 s | 23/41 correct, 56.1% precision, 54.8% recall | 207 s |
 
-Detection delay starts at the first labeled report for each family. Both revised matchers linked “Sync is broken since this morning” and “Our data won't refresh,” and ignored “SYNC-407 is fixed now, thank you.” Neither linked any of the 12 protected tickets. The embedding matcher still linked 38 tickets to the wrong family or incident, including four resolved messages. The default Zendesk worker shows semantic-only matches as investigation leads. An approved incident update can replace a draft when the lexical signal corroborates the same family and the ticket’s routing permits it.
+Detection delay starts at the first labeled report for each family. Both revised matchers linked “Sync is broken since this morning” and “Our data won't refresh,” and ignored “SYNC-407 is fixed now, thank you.” Neither linked any of the 12 protected tickets. The embedding matcher still linked 38 tickets to the wrong family or incident, including four resolved messages. The default Zendesk worker shows semantic-only matches as investigation leads. Lexical corroboration reduced the semantic matches eligible for a draft substitution to 25, of which 18 were correct. An agent still reviews every draft, and the routing rules can block a substitution.
 
 The embedding matcher assigns reports to two configured symptom families using BGE embeddings and fixed examples. PostgreSQL groups those assignments in the rolling time window. The benchmark measures those two families on one authored stream. Production alert accuracy, sustained throughput, and agent time savings remain unmeasured. [Cases and labeling notes](fixtures/incidents/README.md) · [Matcher](support_copilot/incident_detection.py) · [Benchmark runner](support_copilot/incident_eval.py)
 
@@ -161,7 +161,7 @@ For Gemini drafts, install `.[review,retrieval,drafting]`, export `GEMINI_API_KE
 | --- | --- |
 | Offline routing and citations | 12/12 authored cases passed. Escalation precision and recall were each 6/6. |
 | Evidence retrieval on fictional tickets | All four retrievers found labeled evidence in the top five for 5/5 answerable cases. |
-| Grounded draft regression | Extractive replay passed 48/48 ticket–retriever combinations. Adapter tests reject unsupported promises, altered procedures, and fabricated citations. The live Gemini rerun returned HTTP 401 on 20 draft calls and eight judge controls. |
+| Grounded draft regression | Extractive replay passed 48/48 ticket–retriever combinations. Adapter tests reject unsupported promises, altered procedures, and fabricated citations. The live Gemini rerun returned HTTP 401 on 20 draft calls and all eight judge controls. Policy coverage was 0/12, leaving zero Gemini policy drafts to judge. |
 | Browser workflows | Postgres-backed tests covered accept, edit, reject, conflicting submissions, snapshot supersession, signed delivery, duplicate intake, and worker recovery. |
 
 On **203 real technical queries** and **49,505 unique chunks** from the pinned [FreshStack LangChain release](https://github.com/fresh-stack/freshstack), BM25 led at depth five. Hybrid covered more judged answer facts at depth 20 (48.3% versus 47.3%). The reranker added latency and lowered hit@5 in this run.
@@ -173,7 +173,11 @@ On **203 real technical queries** and **49,505 unique chunks** from the pinned [
 | Hybrid | 96/203 | 37.5% | 0.203 | 1,778 ms |
 | Hybrid with reranker | 85/203 | 36.7% | 0.191 | 3,187 ms |
 
-Timings are from local Qdrant on Apple Silicon with the FP16 BGE backend and a 96-token window. The relevance cutoff of −5.5 is a raw cross-encoder logit. On the separate 36-message calibration set it admitted the correct article or conflicting policy family for 15 of 19 answerable cases, and admitted no article for the 17 unanswerable cases. The reported refund paraphrase scored −3.67 against the correct article. The 12 routing tickets, 36 relevance cases, and eight judge controls are development data. Draft acceptance, handling time, and deflection require pilot measurements.
+Timings are from local Qdrant on Apple Silicon with the FP16 BGE backend and a 96-token window. That window truncated 43,099 of 49,505 chunks and 1,526 of the 1,547 unique chunks marked relevant to at least one answer fact.
+
+A paired diagnostic kept all 203 scored questions and 5,047 identical corpus chunks, including all 1,547 judged-positive chunks and 3,500 seeded distractors. Raising only the BGE window from 96 to 512 tokens increased dense answer-fact coverage@10 from **36.1% to 50.8%** and hit@10 from **113/203 to 140/203**. This measures truncation’s effect on the diagnostic subset. The full-corpus table still reports the original 96-token benchmark.
+
+The relevance cutoff of −5.5 is a raw cross-encoder logit. On the separate 36-message calibration set it admitted the correct article or conflicting policy family for 15 of 19 answerable cases, and admitted no article for the 17 unanswerable cases. The reported refund paraphrase retrieved the current policy and scored −3.67 against it. Routing recognizes a deadline to request a refund and keeps the bank-processing conflict for questions about an approved refund. The 12 routing tickets, 36 relevance cases, and eight judge controls are development data. Draft acceptance, handling time, and deflection require pilot measurements.
 
 <details>
 <summary>Run the tests and regenerate the eval reports</summary>
@@ -202,7 +206,7 @@ Set `COPILOT_INCIDENT_REPLAY_TICKETS=10000` to exercise the full shift in the in
 .venv/bin/python -m support_copilot.grounded_eval --provider gemini
 ```
 
-For the Apple GPU backend, install `.[retrieval,benchmark,mps]` and add `--dense-device mps` to the FreshStack command. Reports are generated locally. The hosted eval sends fictional fixtures and their evidence to Gemini.
+For the Apple GPU backend used in these results, install `.[retrieval,benchmark,mps]` and add `--dense-device mps` to either FreshStack command. Reports are generated locally. The hosted eval sends fictional fixtures and their evidence to Gemini.
 
 </details>
 

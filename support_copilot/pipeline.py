@@ -8,6 +8,12 @@ from .retrieval import ERROR_CODE, bm25, has_lexical_support, tokenize
 
 # Raw cross-encoder logit. See fixtures/incidents/evidence-calibration.tsv.
 MIN_RELEVANCE = -5.5
+REFUND_REQUEST_DEADLINE = re.compile(
+    r"\b(?:how (?:long|many days) do (?:i|we) have|what(?:'s| is) (?:my|the) deadline)"
+    r" to (?:ask for|request|apply for|claim|get)(?: [\w'-]+){0,5} (?:refund|money back)\b"
+    r"|\b(?:refund request deadline|deadline to request (?:a|my|the) refund)\b",
+    re.IGNORECASE,
+)
 
 
 ESCALATION_RULES = (
@@ -59,9 +65,14 @@ def decide(
         eligible = {chunk.source_id: chunk for chunk in active}
         retrieved = tuple(key for key in dict.fromkeys(ranked_ids) if key in eligible)[:5]
         codes = {term for term in query_terms if ERROR_CODE.fullmatch(term)}
+        # Distinguish the time allowed to submit a refund request from the time
+        # a bank takes to credit an already approved refund.
+        fact_key = "refund_window" if not codes and REFUND_REQUEST_DEADLINE.search(ticket.query) else None
         supported = []
         for key in retrieved:
             chunk = eligible[key]
+            if fact_key and chunk.fact_key != fact_key:
+                continue
             terms = set(tokenize(f"{chunk.title} {chunk.heading} {chunk.text}"))
             if codes <= terms and (codes or relevance.get(key, float("-inf")) >= MIN_RELEVANCE):
                 supported.append(chunk)

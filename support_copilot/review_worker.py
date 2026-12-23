@@ -8,7 +8,7 @@ from pathlib import Path
 from time import perf_counter, sleep
 
 from .domain import Decision, Reason, Route, Ticket
-from .incident_detection import IncidentDetector, latest_requester, lexical_signal, resolved_report
+from .incident_detection import IncidentDetector, corroborates, resolved_report
 from .knowledge import load_knowledge
 from .pipeline import MIN_RELEVANCE, decide, mandatory_escalation
 from .review_store import MAX_ATTEMPTS, Conflict, ReviewStore, fingerprint, open_database
@@ -41,6 +41,7 @@ class DraftPipeline:
                 "retriever": retriever, "draft_model": os.getenv("COPILOT_DRAFT_MODEL") or DEFAULT_MODEL,
                 "prompt_revision": PROMPT_REVISION, "dense_model": DENSE_MODEL,
                 "minimum_relevance_logit": MIN_RELEVANCE,
+                "policy_routing_revision": "refund-request-deadline-v1",
                 "sparse_model": SPARSE_MODEL, "reranker": RERANK_MODEL,
             })
 
@@ -131,11 +132,8 @@ def run_worker(store: ReviewStore, pipeline: DraftPipeline, *, once: bool, verbo
                         intake.fail(delivery, "incident_detector_unavailable", retry=True)
                         print(f"Incident classification failed ({type(error).__name__})", flush=True)
                     else:
-                        corroborated = bool(signal and lexical_signal(
-                            f"{snapshot.subject}\n{latest_requester(snapshot)}".strip(),
-                        ) == signal)
                         intake.complete(delivery, snapshot, pipeline.provenance, reporter, signal,
-                                        draft_eligible=corroborated)
+                                        draft_eligible=corroborates(snapshot, signal))
             job = store.claim(key)
             if job is None:
                 if fetched:
